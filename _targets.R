@@ -1,8 +1,26 @@
 # _targets.R
 # Pipeline for Chilean municipal diabetes-care trajectories analysis (2011-2023)
+#
+# Configuration (environment variables; no machine-specific paths here):
+#   REM_DIR          folder with the verified DEIS REM copy: manifest.csv and
+#                    P/<year>/SerieP_<year>.* (the "SERIES REM" folder)
+#   COVARIATE_DIR    folder with indice_desarrollo_comunal_pdf_excel.xlsx and
+#                    comunas_pndr.xlsx (only needed for targets after the grid)
+#   LCMM_WORKERS     parallel workers for the model grid (default 1; needs crew)
+#   LCMM_REP         random departures per gridsearch (default 20, Appendix A)
+#   LCMM_MAXITER     iterations per departure (default 1000, Appendix A)
+#   LCMM_SMOKE       "true": fit only structure A, 1-2 classes (smoke test)
+# See RUNNING.md.
 
 library(targets)
 library(tarchetypes)
+
+lcmm_workers <- as.integer(Sys.getenv("LCMM_WORKERS", "1"))
+controller <- if (lcmm_workers > 1 && requireNamespace("crew", quietly = TRUE)) {
+  crew::crew_controller_local(workers = lcmm_workers)
+} else {
+  NULL
+}
 
 tar_option_set(
   packages = c(
@@ -15,145 +33,39 @@ tar_option_set(
     "tibble", "rlang",
     "nnet", "broom",
     "lme4", "lmerTest"
-  )
+  ),
+  controller = controller,
+  seed = 20261209
 )
 
 # Source all function files in R/
 tar_source("R")
 
-base_dir <- "/Users/rolo/Documents/trajectories"
+rem_dir       <- Sys.getenv("REM_DIR", "")
+covariate_dir <- Sys.getenv("COVARIATE_DIR", "")
+study_years   <- 2011:2023
 
 list(
-  
+
   # -------------------------------------------------------------------------
-  # 1. Load raw annual series (2011-2023)
+  # 1. Verified REM series P files (MD5 against manifest.csv)
   # -------------------------------------------------------------------------
-  
-  tar_target(SerieP2011,
-             read.csv(file.path(base_dir, "SerieP2011.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(
-                 id_establecimiento = as.numeric(stringr::str_remove_all(id_establecimiento, "-")),
-                 id_establecimiento = sprintf("1%05d", id_establecimiento)
-               ) |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2012,
-             read.csv(file.path(base_dir, "SerieP2012.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(
-                 id_establecimiento = as.numeric(stringr::str_remove_all(id_establecimiento, "-")),
-                 id_establecimiento = sprintf("1%05d", id_establecimiento)
-               ) |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2013,
-             read.csv(file.path(base_dir, "SerieP2013.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(
-                 id_establecimiento = as.numeric(stringr::str_remove_all(id_establecimiento, "-")),
-                 id_establecimiento = sprintf("1%05d", id_establecimiento)
-               ) |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2014,
-             read.csv(file.path(base_dir, "SerieP2014.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2015,
-             read.csv(file.path(base_dir, "SerieP2015.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2016,
-             read.csv(file.path(base_dir, "SerieP2016.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2017_pre,
-             read.csv(file.path(base_dir, "SerieP2017.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2018,
-             read.csv(file.path(base_dir, "SerieP2018.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2019,
-             read.csv(file.path(base_dir, "SerieP2019.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2020,
-             read.csv(file.path(base_dir, "SerieP2020.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2021,
-             read.csv(file.path(base_dir, "SerieP2021.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2022,
-             read.csv(file.path(base_dir, "SerieP2022.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2023,
-             read.csv(file.path(base_dir, "SerieP2023.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
+
+  tar_target(rem_p4_manifest, {
+    if (!nzchar(rem_dir)) stop("Set REM_DIR to the SERIES REM folder (see RUNNING.md)", call. = FALSE)
+    rem_p4_files(rem_dir, study_years)
+  }),
+
+  tar_target(rem_p4_paths, rem_p4_manifest$full_path, format = "file"),
+
   # -------------------------------------------------------------------------
-  # 2. Patch for SerieP2017
+  # 2. DPA2018 lookup table (in the repository)
   # -------------------------------------------------------------------------
-  
-  tar_target(datosf_2017,
-             readxl::read_excel(file.path(base_dir, "datosf_2017.xlsx")) |>
-               tidyr::separate(
-                 col = id_establecimiento,
-                 into = c("id_establecimiento", "consultorio"),
-                 sep = "-"
-               ) |>
-               dplyr::select(-consultorio) |>
-               tidyr::gather(
-                 -id_establecimiento, -id_servicio, -id_comuna, -id_region,
-                 key = codigo_prestacion,
-                 value = col01,
-                 2:3
-               ) |>
-               dplyr::mutate(
-                 mes = rep(12, 282),
-                 ano = rep(2017, 282)
-               ) |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2017,
-             dplyr::bind_rows(SerieP2017_pre, datosf_2017)
-  ),
-  
-  # -------------------------------------------------------------------------
-  # 3. DPA2018 lookup table
-  # -------------------------------------------------------------------------
-  
+
+  tar_target(dpa2018_file, "DPA2018.xls", format = "file"),
+
   tar_target(dpa2018,
-             readxl::read_excel(file.path(base_dir, "DPA2018.xls"), skip = 1) |>
+             readxl::read_excel(dpa2018_file, skip = 1) |>
                dplyr::rename(
                  comuna         = `Nombre Comuna`,
                  id_comuna      = `Código Comuna desde 2010`,
@@ -172,97 +84,74 @@ list(
                  ),
                  id_region = as.numeric(id_region)
                ) |>
-               dplyr::slice(-dplyr::n())
+               dplyr::slice(-dplyr::n()) |>
+               as.data.frame()
   ),
-  
+
   # -------------------------------------------------------------------------
-  # 4. Combine all series → filter for diabetes → build coverage_data
+  # 3. Establishment rows -> cut selection -> comuna harmonisation
   # -------------------------------------------------------------------------
-  
-  tar_target(all_series,
-             make_all_series(list(
-               SerieP2011, SerieP2012, SerieP2013, SerieP2014, SerieP2015, SerieP2016,
-               SerieP2017, SerieP2018, SerieP2019, SerieP2020, SerieP2021, SerieP2022,
-               SerieP2023
-             ))
-  ),
-  
-  tar_target(all_series_diabetes,
-             make_all_series_diabetes(all_series, dpa2018)
-  ),
-  
-  tar_target(coverage_data,
-             make_coverage_data(all_series_diabetes)
-  ),
-  
+
+  tar_target(p4_establishments, {
+    force(rem_p4_paths)
+    build_p4_establishments(rem_p4_manifest)
+  }),
+
+  tar_target(p4_selected_cut, select_cut(p4_establishments)),
+
+  tar_target(june_substitutions, attr(p4_selected_cut, "june_substitutions")),
+
+  tar_target(all_series_diabetes, harmonise_comuna(p4_selected_cut, dpa2018)),
+
+  # -------------------------------------------------------------------------
+  # 4. Municipality-year indicators
+  #    coverage_data: published exclusion rules (pooled lowest quintile of
+  #    registrations; at least two years). coverage_data_all_years: no
+  #    quintile exclusion, for sensitivity.
+  # -------------------------------------------------------------------------
+
+  tar_target(coverage_data, make_coverage_data(all_series_diabetes, q1_exclusion = TRUE)),
+
+  tar_target(coverage_data_all_years, make_coverage_data(all_series_diabetes, q1_exclusion = FALSE)),
+
   tar_target(idc,
-             readxl::read_excel(file.path(base_dir, "indice_desarrollo_comunal_pdf_excel.xlsx")) |>
+             readxl::read_excel(file.path(covariate_dir, "indice_desarrollo_comunal_pdf_excel.xlsx")) |>
                janitor::clean_names()
   ),
-  
+
   tar_target(comunas_pndr,
-             readxl::read_excel(file.path(base_dir, "comunas_pndr.xlsx")) |>
+             readxl::read_excel(file.path(covariate_dir, "comunas_pndr.xlsx")) |>
                janitor::clean_names()
   ),
-  
+
   # -------------------------------------------------------------------------
-  # 5. Trajectory models (LCMM fitting)
-  #
-  # If `all_named_models.rds` exists in the project root, the pipeline
-  # loads it directly (seconds).
-  #
-  # If it does NOT exist, the pipeline runs `scripts/fit_models.R`
-  # automatically (approximately 4 days on a multi-core machine), then
-  # loads the resulting file.
-  #
-  # To force a re-fit on a machine that already has the file:
-  #     file.remove("all_named_models.rds")
-  #     targets::tar_invalidate(all_named_models)
-  #     targets::tar_make()
+  # 5. Trajectory models: the Appendix A grid
+  #    9 structures (A to I) x 7 classes x 2 outcomes = 126 models, one
+  #    dynamic branch each, fitted with the published procedure (hlme; for
+  #    2+ classes, gridsearch from the one-class model). Each branch has a
+  #    fixed seed. all_named_models collects them under the published names
+  #    (e.g. "4class_cubic_nre_drsc_model") so that the targets below run
+  #    unchanged. A failed fit is stored as NULL with its error message.
   # -------------------------------------------------------------------------
-  
+
+  tar_target(model_grid, make_model_grid(smoke = identical(tolower(Sys.getenv("LCMM_SMOKE")), "true"))),
+
   tar_target(
-    all_named_models,
-    {
-      rds_path <- "all_named_models.rds"
-      
-      # Explicit dependency on coverage_data so targets resolves it first
-      # (fit_models.R reads it from the targets cache via tar_load).
-      coverage_data_dep <- coverage_data
-      
-      if (!file.exists(rds_path)) {
-        message("[targets] all_named_models.rds not found.")
-        message("[targets] Running scripts/fit_models.R to fit 140 LCMM models.")
-        message("[targets] This will take approximately 4 days on a multi-core machine.")
-        source("scripts/fit_models.R")
-      } else {
-        message("[targets] all_named_models.rds found. Loading existing models.")
-      }
-      
-      if (!file.exists(rds_path))
-        stop("scripts/fit_models.R ran but did not produce all_named_models.rds.")
-      
-      obj <- readRDS(rds_path)
-      
-      if (!is.list(obj))
-        stop("all_named_models.rds must contain a list of fitted lcmm models.")
-      if (is.null(names(obj)))
-        stop("all_named_models.rds must be a named list. names(obj) is NULL.")
-      
-      required_models <- c(
-        "4class_cubic_nre_dgcc_model",
-        "4class_cubic_nre_drsc_model",
-        "4class_linear_nre_homocedastic_dgcc_model",
-        "4class_linear_nre_homocedastic_drsc_model"
-      )
-      missing_models <- setdiff(required_models, names(obj))
-      if (length(missing_models) > 0)
-        stop(paste0("Missing required models in all_named_models.rds: ",
-                    paste(missing_models, collapse = ", ")))
-      
-      obj
-    }
+    lcmm_fit,
+    fit_lcmm_task(
+      task    = model_grid,
+      data    = coverage_data,
+      rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
+      maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
+    ),
+    pattern   = map(model_grid),
+    iteration = "list",
+    error     = "continue"
   ),
+
+  tar_target(lcmm_fit_log, summarise_lcmm_fits(lcmm_fit)),
+
+  tar_target(all_named_models, collect_lcmm_fits(lcmm_fit)),
   
   tar_target(
     model_inventory,

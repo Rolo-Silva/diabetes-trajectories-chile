@@ -43,130 +43,13 @@ install.packages(c(
 remotes::install_github("hlennon/LCTMtools")
 ```
 
-## Input data
+## Input data and how to run
 
-Five input files are required. None are included in this repository due to file size or access restrictions.
+Inputs, settings and commands are in [RUNNING.md](RUNNING.md). In short: municipal coverage is built from the verified copy of the DEIS REM series P files (2011-2023), checked file by file against the MD5s in its `manifest.csv`; `DPA2018.xls` is in the repository; the two covariate files (`indice_desarrollo_comunal_pdf_excel.xlsx`, `comunas_pndr.xlsx`) are read from `COVARIATE_DIR`. The 126 candidate models of Appendix A (structures A to I, 1 to 7 classes, two outcomes) are fitted inside the pipeline, one branch per model with a fixed seed, and can run in parallel.
 
-### 1. Annual primary care activity records — `SerieP20XX.txt` (2011–2023)
+After the grid, `targets` builds the downstream analyses (model adequacy table, trajectory figures, sensitivity validation, enrichment, cross-classification, multinomial and mixed-effects models). Those targets read the selected four-class cubic models and fixed class labels; relabel after any refit.
 
-Thirteen semicolon-delimited files, one per year, containing monthly primary care activity records from Chilean public health facilities.
-
-- **Source:** [DEIS — Ministerio de Salud de Chile](https://deis.minsal.cl/) → Estadísticas → Serie de Prestaciones.
-- Some years may require a formal data request to DEIS if not available for direct download.
-- Place all 13 files in `data/raw/` with the exact names `SerieP2011.txt` through `SerieP2023.txt`.
-
-### 2. `datosf_2017.xlsx` — 2017 supplementary patch
-
-The 2017 series file from DEIS is missing December records for a subset of establishments. This file provides the missing data.
-
-- **How to obtain:** Contact the corresponding author.
-- Place in `data/raw/datosf_2017.xlsx`.
-
-### 3. `DPA2018.xls` — Municipality lookup table
-
-The División Político-Administrativa (DPA) 2018 lookup table, used to harmonise municipality codes across the study period (including the creation of the Ñuble region in 2018).
-
-- **Source:** INE — Instituto Nacional de Estadísticas, or contact the corresponding author.
-- Place in `data/raw/DPA2018.xls`.
-
-### 4. `indice_desarrollo_comunal_pdf_excel.xlsx` — Index of Communal Development
-
-Used as a deprivation covariate in downstream regression analyses.
-
-- **How to obtain:** Contact the corresponding author.
-- Place in `data/raw/indice_desarrollo_comunal_pdf_excel.xlsx`.
-
-### 5. `comunas_pndr.xlsx` — National Rural Development Policy classification
-
-Used to assign each municipality to urban, mixed, or rural categories.
-
-- **How to obtain:** Contact the corresponding author.
-- Place in `data/raw/comunas_pndr.xlsx`.
-
-## How to reproduce the analysis
-
-### Step 1 — Clone the repository
-
-```bash
-git clone https://github.com/Rolo-Silva/diabetes-trajectories-chile.git
-```
-
-Open `diabetes-trajectories-chile.Rproj` in RStudio.
-
-### Step 2 — Place input files
-
-```
-data/
-└── raw/
-    ├── SerieP2011.txt
-    ├── SerieP2012.txt
-    ├── ...
-    ├── SerieP2023.txt
-    ├── datosf_2017.xlsx
-    ├── DPA2018.xls
-    ├── indice_desarrollo_comunal_pdf_excel.xlsx
-    └── comunas_pndr.xlsx
-```
-
-### Step 3 — Set the data path
-
-Open `_targets.R` and update `base_dir` to the absolute path of your `data/raw/` folder:
-
-```r
-base_dir <- "/your/path/to/data/raw"
-```
-
-### Step 4 — Run the upstream data pipeline
-
-This builds all targets from raw data through to `coverage_data`. Takes a few minutes.
-
-```r
-targets::tar_make()
-```
-
-You can inspect the pipeline before running:
-
-```r
-targets::tar_visnetwork()
-```
-
-### Step 5 — Fit the trajectory models
-
-> ⚠️ This step takes approximately **4 days on a multi-core machine**. If you have been provided with `all_named_models.rds` by the corresponding author, place it in the project root and skip to Step 6.
-
-```r
-source("scripts/fit_models.R")
-```
-
-This script loads `coverage_data` from the `targets` cache, fits 140 `hlme` models in parallel (10 covariance structures × 2 outcomes × 7 class solutions), and saves the results as `all_named_models.rds` in the project root. Individual models are saved to `data/models/` as they complete — if the script is interrupted, it can be resumed without refitting completed models.
-
-### Step 6 — Build the full pipeline
-
-Once `all_named_models.rds` is in the project root, re-run the pipeline:
-
-```r
-targets::tar_make()
-```
-
-`targets` will build all downstream analyses automatically:
-
-- Model adequacy table and selection diagnostics (Figures 2–6)
-- Trajectory plots (Figure 1B, Figure 2B, SF3)
-- Sensitivity validation: subsampling (Figure 7) and observation perturbation (Figure 8)
-- Enrichment with municipal covariates (IDC, PNDR)
-- Cross-classification of EGCC × DRSC (SF9)
-- Multinomial regression of trajectory class membership (ST7)
-- Mixed-effects regression with year-by-covariate interactions (ST8)
-
-### Step 7 — Adjust sensitivity validation seeds (optional)
-
-By default, the sensitivity analyses run with `sensitivity_seeds = 1L` (one random seed) for fast pipeline validation. For the production analysis reported in the manuscript, change the corresponding line in `_targets.R`:
-
-```r
-tar_target(sensitivity_seeds, 1:20)
-```
-
-This re-runs Stage 1 (subsampling) and Stage 2 (observation perturbation) across 20 seeds (approximately **21 hours total**).
+By default, the sensitivity analyses run with `sensitivity_seeds = 1L`. For the production analysis, set `tar_target(sensitivity_seeds, 1:20)` in `_targets.R` (about 21 hours).
 
 ## Repository structure
 
@@ -181,15 +64,13 @@ This re-runs Stage 1 (subsampling) and Stage 2 (observation perturbation) across
 │   ├── 04_enrichment.R             # IDC and PNDR integration, class membership
 │   ├── 05_multinom.R               # Multinomial regression with Rubin's rules
 │   ├── 06_cross_class.R            # EGCC × DRSC cross-classification
-│   └── 07_mixed_effects.R          # Mixed-effects linear analysis
-├── scripts/
-│   └── fit_models.R                # Standalone model fitting script
-├── data/
-│   ├── raw/                        # Input files (not tracked by git)
-│   └── models/                     # Individual model .rds files (not tracked by git)
+│   ├── 07_mixed_effects.R          # Mixed-effects linear analysis
+│   └── 08_lcmm_grid.R              # Appendix A model grid (one targets branch per model)
+├── scripts/                        # Review analyses (review_*.R)
+├── tests/testthat/                 # Tests of the data construction
+├── RUNNING.md                      # Inputs, settings and run commands
 ├── outputs/
 │   └── figures/                    # Manuscript figures (generated by pipeline)
-├── all_named_models.rds            # Fitted LCMM objects (not tracked by git)
 └── README.md
 ```
 
@@ -201,7 +82,8 @@ After a complete pipeline run, the following targets are available via `targets:
 |---|---|
 | `coverage_data` | 299 municipalities × annual observations, ready for LCMM |
 | `coverage_demographics_class` | Enriched analytical data with covariates and class assignments |
-| `model_adequacy_table` | LCMM diagnostics for all 140 candidate models |
+| `model_adequacy_table` | LCMM diagnostics for all 126 candidate models |
+| `lcmm_fit_log` | Status, seed, BIC and time of every candidate model |
 | `subsampling_validation` | Stage 1 sensitivity: trajectory stability under municipality subsampling |
 | `perturbation_validation` | Stage 2 sensitivity: trajectory stability under observation removal |
 | `multinom_validation` | 8 multinomial tables (4 EGCC reference classes + 4 DRSC reference classes) |
@@ -211,7 +93,7 @@ After a complete pipeline run, the following targets are available via `targets:
 ## Notes on reproducibility
 
 - All analysis code uses `dplyr` and the native R pipe `|>`. Do not load `plyr` in the same session as it masks key `dplyr` functions.
-- LCMM fitting uses `gridsearch(rep = 20)` with `set.seed(1234)` set both globally and within each parallel worker.
+- LCMM fitting uses `gridsearch(rep = 20, maxiter = 1000)` from the one-class model, with a fixed seed per model (`model_grid$seed`).
 - DRSC values exceeding 1 (a small fraction of observations) are capped at 1 prior to modelling.
 - Mixed-effects models require `lmerTest::lmer` (not `lme4::lmer`) to obtain Satterthwaite p-values.
 - Cross-classification chi-square uses 10,000 Monte Carlo replicates and is stochastic; expected variation in `p-value` of approximately ±0.01 across runs.
@@ -226,4 +108,4 @@ Archived analysis pipeline: [Zenodo DOI: 10.5281/zenodo.20488260](https://doi.or
 
 ## Contact
 
-For access to `datosf_2017.xlsx`, `DPA2018.xls`, `indice_desarrollo_comunal_pdf_excel.xlsx`, `comunas_pndr.xlsx`, or `all_named_models.rds`, or for questions about the code, please open a [GitHub Issue](https://github.com/Rolo-Silva/diabetes-trajectories-chile/issues) or contact the corresponding author at `rolando.silva@ucl.ac.uk`.
+For access to `indice_desarrollo_comunal_pdf_excel.xlsx`, `comunas_pndr.xlsx`, or the fitted models, or for questions about the code, please open a [GitHub Issue](https://github.com/Rolo-Silva/diabetes-trajectories-chile/issues) or contact the corresponding author at `rolando.silva@ucl.ac.uk`.
