@@ -264,7 +264,12 @@ make_coverage_data <- function(est, q1_exclusion = TRUE) {
       drsc_den = dm,
       drsc_num = pmin(dm_fo, dm),
       drsc_reporting_den = dplyr::if_else(dm_reporting_fundus > 0, dm_reporting_fundus, NA_real_),
-      drsc_reporting_num = pmin(dm_fo, drsc_reporting_den)
+      drsc_reporting_num = pmin(dm_fo, drsc_reporting_den),
+      # Flags for sensitivity analyses
+      reporting_share = dm_reporting_fundus / dm,     # registrants in establishments with a fundus row
+      full_reporting  = !is.na(reporting_share) & reporting_share >= 1,
+      june_cut        = cut == 6L,                    # June used instead of December (select_cut)
+      post2017        = as.integer(ano >= 2017L)
     )
 
   if (q1_exclusion) {

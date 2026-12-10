@@ -32,7 +32,7 @@ tar_option_set(
     "ggsci", "scales", "psych", "grid", "MASS",
     "tibble", "rlang",
     "nnet", "broom",
-    "lme4", "lmerTest", "flexmix"
+    "lme4", "lmerTest", "glmmTMB", "splines"
   ),
   controller = controller,
   seed = 20261209
@@ -129,10 +129,12 @@ list(
   #    9 structures (A to I) x 7 classes x 2 outcomes = 126 models per
   #    variant, one dynamic branch each, fitted with the published procedure
   #    (hlme; for 2+ classes, gridsearch from the one-class model). Each
-  #    branch has a fixed seed. LCMM_VARIANTS (comma-separated) adds the
-  #    pre-specified sensitivity variants: covid (2020 term), reporting
-  #    (missing fundus rows as missing, 63 models), all_comunas (no Q1
-  #    exclusion). Default "main" only; all four = 441 models.
+  #    branch has a fixed seed. All pre-specified variants run by default,
+  #    so nothing has to be refitted later: main (published), covid (2020
+  #    term), reporting (missing fundus rows as missing; 63 models),
+  #    all_comunas (no Q1 exclusion), beta_link (lcmm() with beta link):
+  #    567 models. LCMM_VARIANTS=main restricts the run. LCMM is descriptive;
+  #    the primary analysis is the binomial GLMM (section 18).
   #    all_named_models collects the main variant under the published names
   #    (e.g. "4class_cubic_nre_drsc_model") so that the targets below run
   #    unchanged; all_variant_models holds the others. A failed fit is
@@ -143,7 +145,7 @@ list(
     model_grid,
     make_model_grid(
       smoke    = identical(tolower(Sys.getenv("LCMM_SMOKE")), "true"),
-      variants = trimws(strsplit(Sys.getenv("LCMM_VARIANTS", "main"), ",")[[1]])
+      variants = trimws(strsplit(Sys.getenv("LCMM_VARIANTS", paste(names(lcmm_variants), collapse = ",")), ",")[[1]])
     )
   ),
 
@@ -424,25 +426,48 @@ list(
   ),
 
   # -------------------------------------------------------------------------
-  # 18. Sensitivity analyses for the November audit (items 4, 8, 10)
-  #   - binomial trajectories on counts, every comuna (items 4 and 8)
-  #   - interaction model weighted by registrants and with a Servicio level
-  #   - multinomial with CR1 standard errors clustered by Servicio
+  # 18. Primary analysis and every sensitivity analysis (decisions of
+  #     2026-12-10; docs/model_selection_protocol.md). All are explicit
+  #     targets so the external run produces them in one pass.
+  #   - binomial (beta-binomial) GLMM, every comuna, comuna in Servicio:
+  #     primary + 9 sensitivity specifications x outcome (glmm_fit)
+  #   - bivariate GLMM: correlation of DRSC and EGCC comuna effects, on all
+  #     comunas and on the quintile-restricted sample
+  #   - distance to 80% coverage by year
+  #   - Gaussian interaction model weighted by registrants, Servicio level
+  #   - multinomial (pseudo-class) and ML three-step, CR1 by Servicio
+  #   - replication of the previous result with the comuna-code join
   # -------------------------------------------------------------------------
 
-  tar_target(binomial_outcome, c("drsc", "dgcc", "drsc_reporting")),
-
   tar_target(
-    binomial_fits,
-    fit_binomial_trajectories(coverage_data_all_years, binomial_outcome, max_classes = 7L, nrep = 10L),
-    pattern   = map(binomial_outcome),
-    iteration = "list"
+    coverage_data_all_enriched,
+    make_coverage_data_enriched(coverage_data_all_years, idc, comunas_pndr)
   ),
 
+  tar_target(glmm_panel, make_glmm_panel(coverage_data_all_enriched, coverage_data)),
+
+  tar_target(glmm_tasks, glmm_spec_grid()),
+
   tar_target(
-    binomial_fit_summary,
-    dplyr::bind_rows(lapply(binomial_fits, summarise_binomial_fits))
+    glmm_fit,
+    fit_glmm(glmm_tasks, glmm_panel),
+    pattern   = map(glmm_tasks),
+    iteration = "list",
+    error     = "continue"
   ),
+
+  tar_target(glmm_fit_summary, summarise_glmm_fits(glmm_fit)),
+  tar_target(glmm_coefficients, do.call(rbind, lapply(glmm_fit, tidy_glmm))),
+  tar_target(glmm_spec_comparison, compare_glmm_specs(glmm_fit)),
+
+  tar_target(glmm_bivariate, fit_glmm_bivariate(glmm_panel)),
+  tar_target(glmm_bivariate_q1, fit_glmm_bivariate(glmm_panel, filter = quote(in_q1_sample))),
+  tar_target(
+    glmm_re_correlations,
+    list(primary = glmm_re_correlation(glmm_bivariate), q1_exclusion = glmm_re_correlation(glmm_bivariate_q1))
+  ),
+
+  tar_target(coverage_gap_80, make_coverage_gap_80(glmm_panel)),
 
   tar_target(
     mixed_effects_sensitivity,
@@ -457,6 +482,20 @@ list(
       urban_ref   = "Mixed",
       n_imp       = 10,
       cluster_col = "id_servicio"
+    )
+  ),
+
+  # Vermunt ML three-step, CR1 by Servicio (ported from scripts/review_02)
+  tar_target(three_step_servicio, make_three_step(coverage_demographics_class)),
+
+  tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),
+  tar_target(
+    published_replication,
+    make_published_replication(
+      previous_run     = utils::read.csv(previous_run_file, colClasses = c(id_comuna = "character")),
+      all_named_models = all_named_models,
+      rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
+      maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
     )
   )
 

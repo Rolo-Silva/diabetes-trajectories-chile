@@ -1,65 +1,69 @@
-# Model selection protocol (proposal, to be fixed before the grid is run)
+# Analysis protocol, chapter 1 (fixed 2026-12-10, before any refit)
 
-Status: DRAFT. Every rule below must be confirmed or changed by the author
-before `tar_make()` is run on the full grid. Once confirmed, change
-"DRAFT" to the date and do not edit the rules after seeing results.
+Decisions confirmed by the author on 2026-12-10. Do not change them after
+seeing results; any later change is reported as a deviation.
 
-## 1. Models fitted
+## 1. Primary analysis: binomial multilevel model (`R/09_glmm.R`)
 
-- Appendix A grid: structures A to I x 1 to 7 classes x 2 outcomes (126).
-- Pre-specified variants (`LCMM_VARIANTS`):
-  - `main`: published specification (missing fundus rows counted as zero,
-    lowest-quintile exclusion, no 2020 term).
-  - `covid`: 2020 indicator in the fixed and class-specific parts (item 6).
-  - `reporting`: DRSC among establishments that report a fundus row, so
-    missing rows are missing, not zero (item 5). DRSC only.
-  - `all_comunas`: no lowest-quintile exclusion (item 4).
-- Binomial trajectories on counts, every comuna (items 4 and 8):
-  `binomial_fits`, k = 1 to 7.
+- Counts, not proportions: `cbind(numerator, denominator - numerator)`,
+  beta-binomial (overdispersion). Every comuna (no quintile exclusion).
+- Time: natural spline of year (3 df) + 2020 indicator. Glycaemic control
+  also has the definition indicators (all ages before 2014; 2017 onwards).
+- Equity: IDC (z), urbanicity, zone, and their interactions with year.
+- Levels: Servicio de Salud random intercept; comuna random intercept and
+  slope (comuna nested in Servicio).
+- Concordance (objective ii): bivariate model with correlated comuna
+  intercepts and slopes of DRSC and EGCC (`glmm_re_correlations`).
+- Outcomes:
+  - DRSC primary: missing fundus rows are missing (`drsc_reporting`), with
+    the reporting share kept as a flag.
+  - EGCC primary: ages 15-79 from 2014, all ages 2011-2013 (flagged).
+- Headline: distance to 80% coverage (`coverage_gap_80`), not the 50%
+  threshold.
 
-## 2. Selection of the number of classes (item 6)
+## 2. Sensitivity analyses, all fitted in the same run (`glmm_spec_grid()`)
 
-Applied by `select_lcmm_models()` within each variant x outcome, in order:
+| Spec | Change |
+|---|---|
+| `q1_exclusion` | published quintile-exclusion sample |
+| `drsc_missing_as_zero` | missing fundus rows counted as zero (published) |
+| `drsc_full_reporting` | only comuna-years where every establishment reports a fundus row |
+| `dgcc_2017_2023` | EGCC 2017-2023 only |
+| `dgcc_all_ages` | published all-ages EGCC definition |
+| `no_june_cut` | drop comuna-years taken from the June cut (Coquimbo 2017) |
+| `exclude_2020_2021` | drop the pandemic years |
+| `no_servicio_level` | comuna level only |
+| `binomial_olre` | binomial with observation-level random effect instead of beta-binomial |
 
-1. Converged (`conv == 1`).
-2. Smallest class >= `min_class_pct` of municipalities.
-   Proposal: 5%. Alternative: the 20% rule used in the November audit.
-   DECISION NEEDED.
-3. Lowest BIC among the models left.
+Also: bivariate model on the quintile sample; Gaussian interaction model
+weighted by registrants and with a Servicio level; multinomial
+(pseudo-class) and ML three-step with CR1 standard errors by Servicio;
+replication of the previous result with the comuna-code join.
 
-Entropy is reported, not used to select. 3 and 4 classes are always
-reported side by side (`lcmm_class_count_comparison`), whichever is chosen.
+## 3. Trajectory classes (LCMM): descriptive only
 
-## 3. Primary specification
+- Appendix A grid (structures A-I x 1-7 classes x 2 outcomes) in five
+  variants, all run by default: `main` (published), `covid`, `reporting`,
+  `all_comunas`, `beta_link`.
+- Selection within each variant x outcome (`select_lcmm_models()`):
+  converged; smallest class >= 5% of comunas; lowest BIC. Entropy is
+  reported, not used. 3 and 4 classes are always reported side by side.
+- The 2020 term is part of the primary LCMM specification (`covid`); `main`
+  is kept as the published comparison.
+- Report plainly if a one-class model with random effects has a lower BIC
+  than the chosen class model.
+- No group-based (binomial) trajectory model.
 
-Proposal: `covid` is primary for both outcomes, because 2020 is a known
-shock that otherwise bends every polynomial. `main` is reported as the
-published comparison. DECISION NEEDED.
+## 4. Wording fixed in advance
 
-For claims about DRSC trends over time, `reporting` is reported next to
-the primary model, because 26% of registrants in 2011 and 3% in 2023 were
-in establishments with no fundus row.
+- "Stable": fitted change 2011-2023 under 5 percentage points.
+- "No gradient": only if the 95% CI excludes differences larger than a
+  pre-set margin; otherwise "no evidence of a gradient".
+- "Programme glycaemic-control coverage", not "effective coverage".
+- No causal or policy claims beyond the design.
 
-## 4. Wording rules fixed in advance (items 7 and 9)
+## 5. Keys
 
-- "Stable": absolute fitted change between 2011 and 2023 under
-  5 percentage points, and no year more than 5 points from the line
-  through the endpoints. Proposal; DECISION NEEDED.
-- "No gradient": only if the 95% CI of the association excludes
-  differences larger than a pre-set margin (proposal: RRR 0.8 to 1.25 per
-  SD of IDC). Otherwise write "no evidence of a gradient".
-
-## 5. Inference on class membership (items 8 and 10)
-
-- Multinomial with pseudo-class draws and Rubin's rules, standard errors
-  clustered by Servicio de Salud (`multinom_servicio_clustered`, CR1).
-- Interaction mixed model weighted by registrants, and with a Servicio
-  level (`mixed_effects_sensitivity`).
-- A Vermunt three-step with clustering exists in `scripts/review_02` on
-  the author's machine and is not yet in this repository.
-
-## 6. Keys (item 2)
-
-The subject id of every model is the comuna code (`id = as.integer(id_comuna)`).
-`lcmm_class_keys` stops the pipeline if a fitted model has an id that is
-not a comuna code of the data it was fitted to.
+The subject id of every model is the comuna code. `lcmm_class_keys` stops
+the pipeline if a fitted model has an id that is not a comuna code of its
+data. Summaries and class joins use `id`, never the name or row position.

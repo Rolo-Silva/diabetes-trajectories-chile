@@ -65,7 +65,10 @@ By default, the sensitivity analyses run with `sensitivity_seeds = 1L`. For the 
 │   ├── 05_multinom.R               # Multinomial regression with Rubin's rules
 │   ├── 06_cross_class.R            # EGCC × DRSC cross-classification
 │   ├── 07_mixed_effects.R          # Mixed-effects linear analysis
-│   └── 08_lcmm_grid.R              # Appendix A model grid (one targets branch per model)
+│   ├── 08_lcmm_grid.R              # Appendix A model grid (one targets branch per model)
+│   ├── 09_glmm.R                   # primary binomial multilevel models + all sensitivity specs
+│   ├── 10_replication.R            # previous result refitted with the comuna-code join
+│   └── 11_three_step.R             # ML three-step, CR1 by Servicio
 ├── scripts/                        # Review analyses (review_*.R)
 ├── tests/testthat/                 # Tests of the data construction
 ├── RUNNING.md                      # Inputs, settings and run commands

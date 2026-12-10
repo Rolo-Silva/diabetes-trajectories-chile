@@ -42,12 +42,16 @@ lcmm_outcomes <- c("drsc", "dgcc")
 #   reporting   DRSC among establishments that report fundus rows, i.e.
 #               missing rows treated as missing, not zero (item 5)
 #   all_comunas no lowest-quintile exclusion (item 4)
+#   beta_link   lcmm() with a beta link instead of hlme() (bounded outcome,
+#               non-Gaussian errors; review plan step 4)
 # `data` names the element of the data list passed to fit_lcmm_task().
+# LCMM is descriptive since 2026-12-10; the primary analysis is R/09_glmm.R.
 lcmm_variants <- list(
-  main        = list(data = "main",        outcomes = c(drsc = "drsc", dgcc = "dgcc"),       covid = FALSE),
-  covid       = list(data = "main",        outcomes = c(drsc = "drsc", dgcc = "dgcc"),       covid = TRUE),
-  reporting   = list(data = "main",        outcomes = c(drsc = "drsc_reporting"),            covid = FALSE),
-  all_comunas = list(data = "all_comunas", outcomes = c(drsc = "drsc", dgcc = "dgcc"),       covid = FALSE)
+  main        = list(data = "main",        outcomes = c(drsc = "drsc", dgcc = "dgcc"), covid = FALSE, link = "linear"),
+  covid       = list(data = "main",        outcomes = c(drsc = "drsc", dgcc = "dgcc"), covid = TRUE,  link = "linear"),
+  reporting   = list(data = "main",        outcomes = c(drsc = "drsc_reporting"),      covid = FALSE, link = "linear"),
+  all_comunas = list(data = "all_comunas", outcomes = c(drsc = "drsc", dgcc = "dgcc"), covid = FALSE, link = "linear"),
+  beta_link   = list(data = "main",        outcomes = c(drsc = "drsc", dgcc = "dgcc"), covid = FALSE, link = "beta")
 )
 
 
@@ -59,7 +63,7 @@ lcmm_variants <- list(
 # smoke = TRUE keeps structure A with one and two classes.
 # -------------------------------------------------------------------------
 
-make_model_grid <- function(smoke = FALSE, max_classes = 7L, variants = "main") {
+make_model_grid <- function(smoke = FALSE, max_classes = 7L, variants = names(lcmm_variants)) {
   stopifnot(all(variants %in% names(lcmm_variants)))
   grid <- do.call(rbind, lapply(variants, function(v) {
     vo <- lcmm_variants[[v]]$outcomes
@@ -69,6 +73,7 @@ make_model_grid <- function(smoke = FALSE, max_classes = 7L, variants = "main") 
     g$outcome <- unname(vo[g$outcome_label])
     g$data    <- lcmm_variants[[v]]$data
     g$covid   <- lcmm_variants[[v]]$covid
+    g$link    <- lcmm_variants[[v]]$link
     g
   }))
   if (smoke) grid <- grid[grid$structure == "A" & grid$ng <= 2, ]
@@ -80,7 +85,7 @@ make_model_grid <- function(smoke = FALSE, max_classes = 7L, variants = "main") 
     100L * match(grid$outcome_label, lcmm_outcomes) + grid$ng
   rownames(grid) <- NULL
   stopifnot(!anyDuplicated(grid$model_name), !anyDuplicated(grid$seed))
-  grid[c("model_name", "variant", "structure", "structure_name", "outcome_label", "outcome", "data", "covid", "ng", "seed")]
+  grid[c("model_name", "variant", "structure", "structure_name", "outcome_label", "outcome", "data", "covid", "link", "ng", "seed")]
 }
 
 
@@ -107,18 +112,33 @@ fit_lcmm_task <- function(task, data, rep = 20L, maxiter = 1000L) {
   nwg_value       <- ng > 1 && st$nwg
   model_data      <- as.data.frame(data[!is.na(data[[task$outcome]]), c("id", "year", "covid2020", task$outcome)])
 
+  link <- if (is.null(task$link)) "linear" else task$link
   result <- tryCatch({
-    one_class <- lcmm::hlme(fixed = fixed_formula, random = random_formula, subject = "id",
-                            ng = 1, data = model_data, verbose = FALSE)
-    if (ng == 1) {
-      one_class
+    if (link == "linear") {
+      one_class <- lcmm::hlme(fixed = fixed_formula, random = random_formula, subject = "id",
+                              ng = 1, data = model_data, verbose = FALSE)
+      if (ng == 1) {
+        one_class
+      } else {
+        # gridsearch() evaluates the call in this function's frame.
+        lcmm::gridsearch(
+          rep = rep, maxiter = maxiter, minit = one_class,
+          hlme(fixed = fixed_formula, mixture = mixture_formula, random = random_formula,
+               subject = "id", ng = ng, nwg = nwg_value, data = model_data, verbose = FALSE)
+        )
+      }
     } else {
-      # gridsearch() evaluates the hlme call in this function's frame.
-      lcmm::gridsearch(
-        rep = rep, maxiter = maxiter, minit = one_class,
-        hlme(fixed = fixed_formula, mixture = mixture_formula, random = random_formula,
-             subject = "id", ng = ng, nwg = nwg_value, data = model_data, verbose = FALSE)
-      )
+      one_class <- lcmm::lcmm(fixed = fixed_formula, random = random_formula, subject = "id",
+                              ng = 1, link = link, data = model_data, verbose = FALSE)
+      if (ng == 1) {
+        one_class
+      } else {
+        lcmm::gridsearch(
+          rep = rep, maxiter = maxiter, minit = one_class,
+          lcmm(fixed = fixed_formula, mixture = mixture_formula, random = random_formula,
+               subject = "id", ng = ng, nwg = nwg_value, link = link, data = model_data, verbose = FALSE)
+        )
+      }
     }
   }, error = function(e) e)
 
