@@ -1,8 +1,26 @@
 # _targets.R
 # Pipeline for Chilean municipal diabetes-care trajectories analysis (2011-2023)
+#
+# Configuration (environment variables; no machine-specific paths here):
+#   REM_DIR          folder with the verified DEIS REM copy: manifest.csv and
+#                    P/<year>/SerieP_<year>.* (the "SERIES REM" folder)
+#   COVARIATE_DIR    folder with indice_desarrollo_comunal_pdf_excel.xlsx and
+#                    comunas_pndr.xlsx (only needed for targets after the grid)
+#   LCMM_WORKERS     parallel workers for the model grid (default 1; needs crew)
+#   LCMM_REP         random departures per gridsearch (default 20, Appendix A)
+#   LCMM_MAXITER     iterations per departure (default 1000, Appendix A)
+#   LCMM_SMOKE       "true": fit only structure A, 1-2 classes (smoke test)
+# See RUNNING.md.
 
 library(targets)
 library(tarchetypes)
+
+lcmm_workers <- as.integer(Sys.getenv("LCMM_WORKERS", "1"))
+controller <- if (lcmm_workers > 1 && requireNamespace("crew", quietly = TRUE)) {
+  crew::crew_controller_local(workers = lcmm_workers)
+} else {
+  NULL
+}
 
 tar_option_set(
   packages = c(
@@ -14,146 +32,47 @@ tar_option_set(
     "ggsci", "scales", "psych", "grid", "MASS",
     "tibble", "rlang",
     "nnet", "broom",
-    "lme4", "lmerTest"
-  )
+    "lme4", "lmerTest", "glmmTMB", "splines"
+  ),
+  controller = controller,
+  seed = 20261209
 )
 
 # Source all function files in R/
 tar_source("R")
 
-base_dir <- "/Users/rolo/Documents/trajectories"
+rem_dir       <- Sys.getenv("REM_DIR", "")
+covariate_dir <- Sys.getenv("COVARIATE_DIR", "")
+
+# LCMM_VARIANTS: tier numbers and/or variant names, comma-separated
+# (e.g. "1", "1,2", "main,covid"). Default: tier 1 (main).
+lcmm_variant_setting <- function() {
+  x <- trimws(strsplit(Sys.getenv("LCMM_VARIANTS", "1"), ",")[[1]])
+  unique(unlist(lapply(x, function(v) if (v %in% names(lcmm_tiers)) lcmm_tiers[[v]] else v)))
+}
+study_years   <- 2011:2023
 
 list(
-  
+
   # -------------------------------------------------------------------------
-  # 1. Load raw annual series (2011-2023)
+  # 1. Verified REM series P files (MD5 against manifest.csv)
   # -------------------------------------------------------------------------
-  
-  tar_target(SerieP2011,
-             read.csv(file.path(base_dir, "SerieP2011.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(
-                 id_establecimiento = as.numeric(stringr::str_remove_all(id_establecimiento, "-")),
-                 id_establecimiento = sprintf("1%05d", id_establecimiento)
-               ) |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2012,
-             read.csv(file.path(base_dir, "SerieP2012.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(
-                 id_establecimiento = as.numeric(stringr::str_remove_all(id_establecimiento, "-")),
-                 id_establecimiento = sprintf("1%05d", id_establecimiento)
-               ) |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2013,
-             read.csv(file.path(base_dir, "SerieP2013.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(
-                 id_establecimiento = as.numeric(stringr::str_remove_all(id_establecimiento, "-")),
-                 id_establecimiento = sprintf("1%05d", id_establecimiento)
-               ) |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2014,
-             read.csv(file.path(base_dir, "SerieP2014.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2015,
-             read.csv(file.path(base_dir, "SerieP2015.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2016,
-             read.csv(file.path(base_dir, "SerieP2016.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2017_pre,
-             read.csv(file.path(base_dir, "SerieP2017.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2018,
-             read.csv(file.path(base_dir, "SerieP2018.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2019,
-             read.csv(file.path(base_dir, "SerieP2019.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2020,
-             read.csv(file.path(base_dir, "SerieP2020.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2021,
-             read.csv(file.path(base_dir, "SerieP2021.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2022,
-             read.csv(file.path(base_dir, "SerieP2022.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2023,
-             read.csv(file.path(base_dir, "SerieP2023.txt"), sep = ";") |>
-               janitor::clean_names() |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
+
+  tar_target(rem_p4_manifest, {
+    if (!nzchar(rem_dir)) stop("Set REM_DIR to the SERIES REM folder (see RUNNING.md)", call. = FALSE)
+    rem_p4_files(rem_dir, study_years)
+  }),
+
+  tar_target(rem_p4_paths, rem_p4_manifest$full_path, format = "file"),
+
   # -------------------------------------------------------------------------
-  # 2. Patch for SerieP2017
+  # 2. DPA2018 lookup table (in the repository)
   # -------------------------------------------------------------------------
-  
-  tar_target(datosf_2017,
-             readxl::read_excel(file.path(base_dir, "datosf_2017.xlsx")) |>
-               tidyr::separate(
-                 col = id_establecimiento,
-                 into = c("id_establecimiento", "consultorio"),
-                 sep = "-"
-               ) |>
-               dplyr::select(-consultorio) |>
-               tidyr::gather(
-                 -id_establecimiento, -id_servicio, -id_comuna, -id_region,
-                 key = codigo_prestacion,
-                 value = col01,
-                 2:3
-               ) |>
-               dplyr::mutate(
-                 mes = rep(12, 282),
-                 ano = rep(2017, 282)
-               ) |>
-               dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
-  ),
-  
-  tar_target(SerieP2017,
-             dplyr::bind_rows(SerieP2017_pre, datosf_2017)
-  ),
-  
-  # -------------------------------------------------------------------------
-  # 3. DPA2018 lookup table
-  # -------------------------------------------------------------------------
-  
+
+  tar_target(dpa2018_file, "DPA2018.xls", format = "file"),
+
   tar_target(dpa2018,
-             readxl::read_excel(file.path(base_dir, "DPA2018.xls"), skip = 1) |>
+             readxl::read_excel(dpa2018_file, skip = 1) |>
                dplyr::rename(
                  comuna         = `Nombre Comuna`,
                  id_comuna      = `Código Comuna desde 2010`,
@@ -172,97 +91,138 @@ list(
                  ),
                  id_region = as.numeric(id_region)
                ) |>
-               dplyr::slice(-dplyr::n())
+               dplyr::slice(-dplyr::n()) |>
+               as.data.frame()
   ),
-  
+
   # -------------------------------------------------------------------------
-  # 4. Combine all series → filter for diabetes → build coverage_data
+  # 3. Establishment rows -> cut selection -> comuna harmonisation
   # -------------------------------------------------------------------------
-  
-  tar_target(all_series,
-             make_all_series(list(
-               SerieP2011, SerieP2012, SerieP2013, SerieP2014, SerieP2015, SerieP2016,
-               SerieP2017, SerieP2018, SerieP2019, SerieP2020, SerieP2021, SerieP2022,
-               SerieP2023
-             ))
-  ),
-  
-  tar_target(all_series_diabetes,
-             make_all_series_diabetes(all_series, dpa2018)
-  ),
-  
-  tar_target(coverage_data,
-             make_coverage_data(all_series_diabetes)
-  ),
-  
+
+  tar_target(p4_establishments, {
+    force(rem_p4_paths)
+    build_p4_establishments(rem_p4_manifest)
+  }),
+
+  tar_target(p4_selected_cut, select_cut(p4_establishments)),
+
+  tar_target(june_substitutions, attr(p4_selected_cut, "june_substitutions")),
+
+  tar_target(all_series_diabetes, harmonise_comuna(p4_selected_cut, dpa2018)),
+
+  # -------------------------------------------------------------------------
+  # 4. Municipality-year indicators
+  #    coverage_data: published exclusion rules (pooled lowest quintile of
+  #    registrations; at least two years). coverage_data_all_years: no
+  #    quintile exclusion, for sensitivity.
+  # -------------------------------------------------------------------------
+
+  tar_target(coverage_data, make_coverage_data(all_series_diabetes, q1_exclusion = TRUE)),
+
+  tar_target(coverage_data_all_years, make_coverage_data(all_series_diabetes, q1_exclusion = FALSE)),
+
   tar_target(idc,
-             readxl::read_excel(file.path(base_dir, "indice_desarrollo_comunal_pdf_excel.xlsx")) |>
+             readxl::read_excel(file.path(covariate_dir, "indice_desarrollo_comunal_pdf_excel.xlsx")) |>
                janitor::clean_names()
   ),
-  
+
   tar_target(comunas_pndr,
-             readxl::read_excel(file.path(base_dir, "comunas_pndr.xlsx")) |>
+             readxl::read_excel(file.path(covariate_dir, "comunas_pndr.xlsx")) |>
                janitor::clean_names()
   ),
-  
+
   # -------------------------------------------------------------------------
-  # 5. Trajectory models (LCMM fitting)
-  #
-  # If `all_named_models.rds` exists in the project root, the pipeline
-  # loads it directly (seconds).
-  #
-  # If it does NOT exist, the pipeline runs `scripts/fit_models.R`
-  # automatically (approximately 4 days on a multi-core machine), then
-  # loads the resulting file.
-  #
-  # To force a re-fit on a machine that already has the file:
-  #     file.remove("all_named_models.rds")
-  #     targets::tar_invalidate(all_named_models)
-  #     targets::tar_make()
+  # 5. Trajectory models: the Appendix A grid
+  #    9 structures (A to I) x 7 classes x 2 outcomes = 126 models per
+  #    variant, one dynamic branch each, fitted with the published procedure
+  #    (hlme; for 2+ classes, gridsearch from the one-class model). Each
+  #    branch has a fixed seed. Variants run in tiers (LCMM_VARIANTS, a
+  #    tier number or variant names): tier 1 = main (126, default); tier 2
+  #    = covid, reporting, all_comunas (315); tier 3 = beta_link (126).
+  #    Finished models are never refitted, so tiers can be added later.
+  #    LCMM is descriptive; the primary analysis (section 18) does not
+  #    depend on any LCMM target.
+  #    all_named_models collects the main variant under the published names
+  #    (e.g. "4class_cubic_nre_drsc_model") so that the targets below run
+  #    unchanged; all_variant_models holds the others. A failed fit is
+  #    stored as NULL with its error message.
   # -------------------------------------------------------------------------
-  
+
   tar_target(
-    all_named_models,
-    {
-      rds_path <- "all_named_models.rds"
-      
-      # Explicit dependency on coverage_data so targets resolves it first
-      # (fit_models.R reads it from the targets cache via tar_load).
-      coverage_data_dep <- coverage_data
-      
-      if (!file.exists(rds_path)) {
-        message("[targets] all_named_models.rds not found.")
-        message("[targets] Running scripts/fit_models.R to fit 140 LCMM models.")
-        message("[targets] This will take approximately 4 days on a multi-core machine.")
-        source("scripts/fit_models.R")
-      } else {
-        message("[targets] all_named_models.rds found. Loading existing models.")
-      }
-      
-      if (!file.exists(rds_path))
-        stop("scripts/fit_models.R ran but did not produce all_named_models.rds.")
-      
-      obj <- readRDS(rds_path)
-      
-      if (!is.list(obj))
-        stop("all_named_models.rds must contain a list of fitted lcmm models.")
-      if (is.null(names(obj)))
-        stop("all_named_models.rds must be a named list. names(obj) is NULL.")
-      
-      required_models <- c(
-        "4class_cubic_nre_dgcc_model",
-        "4class_cubic_nre_drsc_model",
-        "4class_linear_nre_homocedastic_dgcc_model",
-        "4class_linear_nre_homocedastic_drsc_model"
+    model_grid,
+    make_model_grid(
+      smoke    = identical(tolower(Sys.getenv("LCMM_SMOKE")), "true"),
+      variants = lcmm_variant_setting()
+    )
+  ),
+
+  # Fits each model, or, when LCMM_IMPORT_DIR is set (analysis machine),
+  # reads the fit exported from the fitting machine instead of refitting.
+  tar_target(
+    lcmm_fit,
+    if (nzchar(Sys.getenv("LCMM_IMPORT_DIR"))) {
+      import_lcmm_task(model_grid, Sys.getenv("LCMM_IMPORT_DIR"))
+    } else {
+      fit_lcmm_task(
+        task    = model_grid,
+        data    = list(main = coverage_data, all_comunas = coverage_data_all_years),
+        rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
+        maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
       )
-      missing_models <- setdiff(required_models, names(obj))
-      if (length(missing_models) > 0)
-        stop(paste0("Missing required models in all_named_models.rds: ",
-                    paste(missing_models, collapse = ", ")))
-      
-      obj
+    },
+    pattern   = map(model_grid),
+    iteration = "list",
+    error     = "continue"
+  ),
+
+  # One .rds per model in LCMM_EXPORT_DIR (default lcmm_export/), to carry
+  # from the fitting machine to the analysis machine.
+  tar_target(
+    lcmm_export,
+    export_lcmm_fit(lcmm_fit, Sys.getenv("LCMM_EXPORT_DIR", "lcmm_export")),
+    pattern   = map(lcmm_fit),
+    format    = "file",
+    error     = "continue"
+  ),
+
+  tar_target(previous_lcmm_runtimes_file, "data/previous_lcmm_runtimes.csv", format = "file"),
+
+  # After the smoke test: estimated hours per tier on this machine.
+  tar_target(
+    lcmm_runtime_estimate,
+    {
+      grids <- c(lapply(lcmm_tiers, function(v) make_model_grid(variants = v)),
+                 list(resampling = make_resampling_grid(as.integer(Sys.getenv("RESAMPLING_SEEDS", "20")))))
+      do.call(rbind, lapply(names(grids), function(t) cbind(tier = t, estimate_lcmm_runtime(
+        smoke_log = summarise_lcmm_fits(lcmm_fit),
+        previous  = utils::read.csv(previous_lcmm_runtimes_file),
+        grid      = grids[[t]],
+        workers   = max(1L, as.integer(Sys.getenv("LCMM_WORKERS", "1"))),
+        rep       = as.integer(Sys.getenv("LCMM_REP", "20")),
+        maxiter   = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
+      ))))
     }
   ),
+
+  tar_target(lcmm_fit_log, summarise_lcmm_fits(lcmm_fit)),
+
+  # Stops the pipeline if any class id is not a comuna code of its data.
+  tar_target(
+    lcmm_class_keys,
+    check_class_keys(lcmm_fit, list(main = coverage_data, all_comunas = coverage_data_all_years))
+  ),
+
+  # 3 vs 4 classes side by side, and the pre-specified selection
+  # (docs/model_selection_protocol.md).
+  tar_target(lcmm_class_count_comparison, compare_class_counts(lcmm_fit_log, model_grid)),
+  tar_target(lcmm_selected, select_lcmm_models(lcmm_fit_log, model_grid)),
+
+  tar_target(all_variant_models, collect_lcmm_fits(lcmm_fit, variant = setdiff(names(lcmm_variants), "main"))),
+
+  tar_target(all_named_models, {
+    lcmm_class_keys
+    collect_lcmm_fits(lcmm_fit, variant = "main")
+  }),
   
   tar_target(
     model_inventory,
@@ -278,6 +238,10 @@ list(
   # 6. Model adequacy table
   # -------------------------------------------------------------------------
   
+  # Same adequacy table (summarytable, postprob, LCTMtools APPA/OCC/
+  # mismatch, VLMR-LRT, DoS) for every variant, on each model's own data.
+  tar_target(model_adequacy_table_variants, make_variant_adequacy_table(all_variant_models)),
+
   tar_target(
     model_adequacy_table,
     make_model_adequacy_table(all_named_models, coverage_data)
@@ -435,33 +399,63 @@ list(
   ),
   
   # -------------------------------------------------------------------------
-  # 14. Sensitivity validation: Stage 1 + Stage 2 (Figures 7 + 8)
-  # Default: 1 seed each (fast pipeline).
-  # For production: change `sensitivity_seeds` to 1:20 (or any vector).
+  # 14. Appendix A stability analyses (R/12_resampling.R), up front:
+  #     7 scenarios (keep 90/80/70% of comunas; remove 5/10/15/20% of
+  #     comuna-years) x RESAMPLING_SEEDS seeds (default 20) x 2 outcomes x
+  #     3 and 4 classes x main and covid = 1,120 fits of structure C
+  #     (LCMM_RESAMPLING_STRUCTURE). One branch per fit, exported like the
+  #     grid; compared with the full-sample fit afterwards. Tolerance in
+  #     docs/model_selection_protocol.md.
   # -------------------------------------------------------------------------
-  
-  tar_target(sensitivity_seeds, 1L),
-  
+
   tar_target(
-    subsampling_validation,
-    make_subsampling_validation(
-      coverage_data    = coverage_data,
-      all_named_models = all_named_models,
-      seed_vec         = sensitivity_seeds,
-      out_path         = "outputs/figures/fig7_subsampling.png"
+    resampling_grid,
+    make_resampling_grid(
+      n_seeds   = as.integer(Sys.getenv("RESAMPLING_SEEDS", "20")),
+      structure = Sys.getenv("LCMM_RESAMPLING_STRUCTURE", "C")
     )
   ),
-  
+
   tar_target(
-    perturbation_validation,
-    make_perturbation_validation(
-      coverage_data    = coverage_data,
-      all_named_models = all_named_models,
-      seed_vec         = sensitivity_seeds,
-      out_path         = "outputs/figures/fig8_perturbation.png"
-    )
+    resampling_fit,
+    if (nzchar(Sys.getenv("LCMM_IMPORT_DIR"))) {
+      import_lcmm_task(resampling_grid, file.path(Sys.getenv("LCMM_IMPORT_DIR"), "resampling"))
+    } else {
+      fit_resampling_task(
+        resampling_grid, coverage_data,
+        rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
+        maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
+      )
+    },
+    pattern   = map(resampling_grid),
+    iteration = "list",
+    error     = "continue"
   ),
-  
+
+  tar_target(
+    resampling_export,
+    export_lcmm_fit(resampling_fit, file.path(Sys.getenv("LCMM_EXPORT_DIR", "lcmm_export"), "resampling")),
+    pattern = map(resampling_fit),
+    format  = "file",
+    error   = "continue"
+  ),
+
+  tar_target(
+    resampling_comparison,
+    compare_resampling(resampling_fit, c(all_named_models, all_variant_models))
+  ),
+  tar_target(resampling_summary, summarise_resampling(resampling_comparison)),
+
+  # GLMM counterpart (analysis machine; ~0.5 min per fit)
+  tar_target(glmm_resampling_grid, make_glmm_resampling_grid(as.integer(Sys.getenv("RESAMPLING_SEEDS", "20")))),
+  tar_target(
+    glmm_resampling,
+    fit_glmm_resampling_task(glmm_resampling_grid, glmm_panel),
+    pattern = map(glmm_resampling_grid),
+    error   = "continue"
+  ),
+  tar_target(glmm_resampling_summary, summarise_glmm_resampling(glmm_resampling, glmm_coefficients)),
+
   # -------------------------------------------------------------------------
   # 15. Multinomial validation: Supplementary Table ST7
   # Runs 4 ref_class × 2 outcomes = 8 multinomial models with
@@ -505,6 +499,80 @@ list(
     make_mixed_effects_analysis(
       coverage_data_enriched = coverage_data_enriched
     )
+  ),
+
+  # -------------------------------------------------------------------------
+  # 18. Primary analysis and every sensitivity analysis (decisions of
+  #     2026-12-10; docs/model_selection_protocol.md). All are explicit
+  #     targets so the external run produces them in one pass.
+  #   - binomial (beta-binomial) GLMM, every comuna, comuna in Servicio:
+  #     primary + 9 sensitivity specifications x outcome (glmm_fit)
+  #   - bivariate GLMM: correlation of DRSC and EGCC comuna effects, on all
+  #     comunas and on the quintile-restricted sample
+  #   - distance to 80% coverage by year
+  #   - Gaussian interaction model weighted by registrants, Servicio level
+  #   - multinomial (pseudo-class) and ML three-step, CR1 by Servicio
+  #   - replication of the previous result with the comuna-code join
+  # -------------------------------------------------------------------------
+
+  tar_target(
+    coverage_data_all_enriched,
+    make_coverage_data_enriched(coverage_data_all_years, idc, comunas_pndr)
+  ),
+
+  tar_target(glmm_panel, make_glmm_panel(coverage_data_all_enriched, coverage_data)),
+
+  tar_target(glmm_tasks, glmm_spec_grid()),
+
+  tar_target(
+    glmm_fit,
+    fit_glmm(glmm_tasks, glmm_panel),
+    pattern   = map(glmm_tasks),
+    iteration = "list",
+    error     = "continue"
+  ),
+
+  tar_target(glmm_fit_summary, summarise_glmm_fits(glmm_fit)),
+  tar_target(glmm_coefficients, do.call(rbind, lapply(glmm_fit, tidy_glmm))),
+  tar_target(glmm_spec_comparison, compare_glmm_specs(glmm_fit)),
+
+  tar_target(glmm_bivariate, fit_glmm_bivariate(glmm_panel)),
+  tar_target(glmm_bivariate_q1, fit_glmm_bivariate(glmm_panel, filter = quote(in_q1_sample))),
+  tar_target(
+    glmm_re_correlations,
+    list(primary = glmm_re_correlation(glmm_bivariate), q1_exclusion = glmm_re_correlation(glmm_bivariate_q1))
+  ),
+
+  tar_target(coverage_gap_80, make_coverage_gap_80(glmm_panel)),
+
+  tar_target(
+    mixed_effects_sensitivity,
+    make_mixed_effects_sensitivity(coverage_data_enriched)
+  ),
+
+  tar_target(
+    multinom_servicio_clustered,
+    make_multinom_validation(
+      coverage_demographics_class = coverage_demographics_class,
+      zone_ref    = "Centre",
+      urban_ref   = "Mixed",
+      n_imp       = 10,
+      cluster_col = "id_servicio"
+    )
+  ),
+
+  # Vermunt ML three-step, CR1 by Servicio (ported from scripts/review_02)
+  tar_target(three_step_servicio, make_three_step(coverage_demographics_class)),
+
+  tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),
+  tar_target(
+    published_replication,
+    make_published_replication(
+      previous_run     = utils::read.csv(previous_run_file, colClasses = c(id_comuna = "character")),
+      all_named_models = all_named_models,
+      rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
+      maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
+    )
   )
-  
+
 )
