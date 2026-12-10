@@ -67,7 +67,7 @@ Steps, as in Appendix A (Lennon et al. 2018 framework):
    classes; `main` and `covid`; structure C. Compared with the full-sample
    fit after class matching: RMSE and max |difference| of class curves,
    class agreement of retained comunas.
-   Tolerance, PROPOSAL to approve before the run: a class is stable if,
+   Tolerance (approved 2026-12-10, before the run): a class is stable if,
    across seeds, median RMSE <= 0.02 (2 points), 90th percentile of
    max |difference| <= 0.05 (5 points), and median agreement >= 0.80.
 7. Report plainly if a one-class model with random effects has a lower

@@ -19,7 +19,7 @@
 #   rmse       per class, after the class matching that minimises it
 #   maxabs     largest absolute difference of a class curve in any year
 #   agreement  share of retained comunas in the same (matched) class
-# Tolerance (docs/model_selection_protocol.md, proposal): stable if, for
+# Tolerance (docs/model_selection_protocol.md, approved 2026-12-10): stable if, for
 # every class, median RMSE <= 0.02 and 90th percentile of maxabs <= 0.05
 # across seeds, and median agreement >= 0.80.
 #
