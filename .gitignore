@@ -111,4 +111,5 @@ desktop.ini
 __pycache__/
 *.pyc
 *.pyo
-EOF
+EOFlcmm_export/
+tre_packages/

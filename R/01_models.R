@@ -104,7 +104,11 @@ make_model_adequacy_table <- function(all_named_models, coverage_data) {
     results <- list(); prev_model <- NULL
     for (i in seq_along(model_list)) {
       name        <- names(model_list)[i]
-      results[[i]] <- process_model(name, model_list[[i]], prev_model)
+      # LRT only against the (k - 1)-class model of the same structure,
+      # outcome and variant
+      same_group <- i > 1 && identical(sub("^[0-9]+class_", "", names(model_list)[i - 1]),
+                                       sub("^[0-9]+class_", "", name))
+      results[[i]] <- process_model(name, model_list[[i]], if (same_group) prev_model else NULL)
       prev_model  <- model_list[[i]]
     }
     dplyr::bind_rows(results)
@@ -996,4 +1000,27 @@ make_residual_benchmark_plot <- function(all_named_models,
                   dpi = dpi, units = "in")
   
   return(out_path)
+}
+
+# -------------------------------------------------------------------------
+# make_variant_adequacy_table()
+# make_model_adequacy_table() for the sensitivity variants: models are
+# grouped by variant x structure x outcome (so the adjacent-class LRT
+# compares k with k - 1 classes of the same group), each on the data it was
+# fitted to (stored in the model call by fit_lcmm_task()). The reporting
+# variant's outcome column is renamed to drsc for the DoS.
+# -------------------------------------------------------------------------
+
+make_variant_adequacy_table <- function(all_variant_models) {
+  if (!length(all_variant_models)) return(NULL)
+  group <- sub("^[0-9]+class_", "", names(all_variant_models))
+  out <- lapply(split(names(all_variant_models), group), function(nm) {
+    nm   <- nm[order(as.integer(sub("class_.*", "", nm)))]
+    data <- as.data.frame(all_variant_models[[nm[1]]]$call$data)
+    if ("drsc_reporting" %in% names(data)) data$drsc <- data$drsc_reporting
+    tab <- make_model_adequacy_table(all_variant_models[nm], data)
+    tab$Variant <- sub(".*__", "", nm[1])
+    tab
+  })
+  dplyr::bind_rows(out)
 }

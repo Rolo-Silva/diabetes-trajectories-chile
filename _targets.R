@@ -43,6 +43,13 @@ tar_source("R")
 
 rem_dir       <- Sys.getenv("REM_DIR", "")
 covariate_dir <- Sys.getenv("COVARIATE_DIR", "")
+
+# LCMM_VARIANTS: tier numbers and/or variant names, comma-separated
+# (e.g. "1", "1,2", "main,covid"). Default: tier 1 (main).
+lcmm_variant_setting <- function() {
+  x <- trimws(strsplit(Sys.getenv("LCMM_VARIANTS", "1"), ",")[[1]])
+  unique(unlist(lapply(x, function(v) if (v %in% names(lcmm_tiers)) lcmm_tiers[[v]] else v)))
+}
 study_years   <- 2011:2023
 
 list(
@@ -129,12 +136,12 @@ list(
   #    9 structures (A to I) x 7 classes x 2 outcomes = 126 models per
   #    variant, one dynamic branch each, fitted with the published procedure
   #    (hlme; for 2+ classes, gridsearch from the one-class model). Each
-  #    branch has a fixed seed. All pre-specified variants run by default,
-  #    so nothing has to be refitted later: main (published), covid (2020
-  #    term), reporting (missing fundus rows as missing; 63 models),
-  #    all_comunas (no Q1 exclusion), beta_link (lcmm() with beta link):
-  #    567 models. LCMM_VARIANTS=main restricts the run. LCMM is descriptive;
-  #    the primary analysis is the binomial GLMM (section 18).
+  #    branch has a fixed seed. Variants run in tiers (LCMM_VARIANTS, a
+  #    tier number or variant names): tier 1 = main (126, default); tier 2
+  #    = covid, reporting, all_comunas (315); tier 3 = beta_link (126).
+  #    Finished models are never refitted, so tiers can be added later.
+  #    LCMM is descriptive; the primary analysis (section 18) does not
+  #    depend on any LCMM target.
   #    all_named_models collects the main variant under the published names
   #    (e.g. "4class_cubic_nre_drsc_model") so that the targets below run
   #    unchanged; all_variant_models holds the others. A failed fit is
@@ -145,21 +152,56 @@ list(
     model_grid,
     make_model_grid(
       smoke    = identical(tolower(Sys.getenv("LCMM_SMOKE")), "true"),
-      variants = trimws(strsplit(Sys.getenv("LCMM_VARIANTS", paste(names(lcmm_variants), collapse = ",")), ",")[[1]])
+      variants = lcmm_variant_setting()
     )
   ),
 
+  # Fits each model, or, when LCMM_IMPORT_DIR is set (analysis machine),
+  # reads the fit exported from the fitting machine instead of refitting.
   tar_target(
     lcmm_fit,
-    fit_lcmm_task(
-      task    = model_grid,
-      data    = list(main = coverage_data, all_comunas = coverage_data_all_years),
-      rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
-      maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
-    ),
+    if (nzchar(Sys.getenv("LCMM_IMPORT_DIR"))) {
+      import_lcmm_task(model_grid, Sys.getenv("LCMM_IMPORT_DIR"))
+    } else {
+      fit_lcmm_task(
+        task    = model_grid,
+        data    = list(main = coverage_data, all_comunas = coverage_data_all_years),
+        rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
+        maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
+      )
+    },
     pattern   = map(model_grid),
     iteration = "list",
     error     = "continue"
+  ),
+
+  # One .rds per model in LCMM_EXPORT_DIR (default lcmm_export/), to carry
+  # from the fitting machine to the analysis machine.
+  tar_target(
+    lcmm_export,
+    export_lcmm_fit(lcmm_fit, Sys.getenv("LCMM_EXPORT_DIR", "lcmm_export")),
+    pattern   = map(lcmm_fit),
+    format    = "file",
+    error     = "continue"
+  ),
+
+  tar_target(previous_lcmm_runtimes_file, "data/previous_lcmm_runtimes.csv", format = "file"),
+
+  # After the smoke test: estimated hours per tier on this machine.
+  tar_target(
+    lcmm_runtime_estimate,
+    {
+      grids <- c(lapply(lcmm_tiers, function(v) make_model_grid(variants = v)),
+                 list(resampling = make_resampling_grid(as.integer(Sys.getenv("RESAMPLING_SEEDS", "20")))))
+      do.call(rbind, lapply(names(grids), function(t) cbind(tier = t, estimate_lcmm_runtime(
+        smoke_log = summarise_lcmm_fits(lcmm_fit),
+        previous  = utils::read.csv(previous_lcmm_runtimes_file),
+        grid      = grids[[t]],
+        workers   = max(1L, as.integer(Sys.getenv("LCMM_WORKERS", "1"))),
+        rep       = as.integer(Sys.getenv("LCMM_REP", "20")),
+        maxiter   = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
+      ))))
+    }
   ),
 
   tar_target(lcmm_fit_log, summarise_lcmm_fits(lcmm_fit)),
@@ -196,6 +238,10 @@ list(
   # 6. Model adequacy table
   # -------------------------------------------------------------------------
   
+  # Same adequacy table (summarytable, postprob, LCTMtools APPA/OCC/
+  # mismatch, VLMR-LRT, DoS) for every variant, on each model's own data.
+  tar_target(model_adequacy_table_variants, make_variant_adequacy_table(all_variant_models)),
+
   tar_target(
     model_adequacy_table,
     make_model_adequacy_table(all_named_models, coverage_data)
@@ -353,33 +399,63 @@ list(
   ),
   
   # -------------------------------------------------------------------------
-  # 14. Sensitivity validation: Stage 1 + Stage 2 (Figures 7 + 8)
-  # Default: 1 seed each (fast pipeline).
-  # For production: change `sensitivity_seeds` to 1:20 (or any vector).
+  # 14. Appendix A stability analyses (R/12_resampling.R), up front:
+  #     7 scenarios (keep 90/80/70% of comunas; remove 5/10/15/20% of
+  #     comuna-years) x RESAMPLING_SEEDS seeds (default 20) x 2 outcomes x
+  #     3 and 4 classes x main and covid = 1,120 fits of structure C
+  #     (LCMM_RESAMPLING_STRUCTURE). One branch per fit, exported like the
+  #     grid; compared with the full-sample fit afterwards. Tolerance in
+  #     docs/model_selection_protocol.md.
   # -------------------------------------------------------------------------
-  
-  tar_target(sensitivity_seeds, 1L),
-  
+
   tar_target(
-    subsampling_validation,
-    make_subsampling_validation(
-      coverage_data    = coverage_data,
-      all_named_models = all_named_models,
-      seed_vec         = sensitivity_seeds,
-      out_path         = "outputs/figures/fig7_subsampling.png"
+    resampling_grid,
+    make_resampling_grid(
+      n_seeds   = as.integer(Sys.getenv("RESAMPLING_SEEDS", "20")),
+      structure = Sys.getenv("LCMM_RESAMPLING_STRUCTURE", "C")
     )
   ),
-  
+
   tar_target(
-    perturbation_validation,
-    make_perturbation_validation(
-      coverage_data    = coverage_data,
-      all_named_models = all_named_models,
-      seed_vec         = sensitivity_seeds,
-      out_path         = "outputs/figures/fig8_perturbation.png"
-    )
+    resampling_fit,
+    if (nzchar(Sys.getenv("LCMM_IMPORT_DIR"))) {
+      import_lcmm_task(resampling_grid, file.path(Sys.getenv("LCMM_IMPORT_DIR"), "resampling"))
+    } else {
+      fit_resampling_task(
+        resampling_grid, coverage_data,
+        rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
+        maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
+      )
+    },
+    pattern   = map(resampling_grid),
+    iteration = "list",
+    error     = "continue"
   ),
-  
+
+  tar_target(
+    resampling_export,
+    export_lcmm_fit(resampling_fit, file.path(Sys.getenv("LCMM_EXPORT_DIR", "lcmm_export"), "resampling")),
+    pattern = map(resampling_fit),
+    format  = "file",
+    error   = "continue"
+  ),
+
+  tar_target(
+    resampling_comparison,
+    compare_resampling(resampling_fit, c(all_named_models, all_variant_models))
+  ),
+  tar_target(resampling_summary, summarise_resampling(resampling_comparison)),
+
+  # GLMM counterpart (analysis machine; ~0.5 min per fit)
+  tar_target(glmm_resampling_grid, make_glmm_resampling_grid(as.integer(Sys.getenv("RESAMPLING_SEEDS", "20")))),
+  tar_target(
+    glmm_resampling,
+    fit_glmm_resampling_task(glmm_resampling_grid, glmm_panel),
+    pattern = map(glmm_resampling_grid),
+    error   = "continue"
+  ),
+  tar_target(glmm_resampling_summary, summarise_glmm_resampling(glmm_resampling, glmm_coefficients)),
+
   # -------------------------------------------------------------------------
   # 15. Multinomial validation: Supplementary Table ST7
   # Runs 4 ref_class × 2 outcomes = 8 multinomial models with

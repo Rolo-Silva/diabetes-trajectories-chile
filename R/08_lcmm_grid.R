@@ -46,6 +46,9 @@ lcmm_outcomes <- c("drsc", "dgcc")
 #               non-Gaussian errors; review plan step 4)
 # `data` names the element of the data list passed to fit_lcmm_task().
 # LCMM is descriptive since 2026-12-10; the primary analysis is R/09_glmm.R.
+# Run in tiers (LCMM_VARIANTS): 1 = main; 2 = covid, reporting, all_comunas;
+# 3 = beta_link.
+lcmm_tiers <- list(`1` = "main", `2` = c("covid", "reporting", "all_comunas"), `3` = "beta_link")
 lcmm_variants <- list(
   main        = list(data = "main",        outcomes = c(drsc = "drsc", dgcc = "dgcc"), covid = FALSE, link = "linear"),
   covid       = list(data = "main",        outcomes = c(drsc = "drsc", dgcc = "dgcc"), covid = TRUE,  link = "linear"),
@@ -63,7 +66,7 @@ lcmm_variants <- list(
 # smoke = TRUE keeps structure A with one and two classes.
 # -------------------------------------------------------------------------
 
-make_model_grid <- function(smoke = FALSE, max_classes = 7L, variants = names(lcmm_variants)) {
+make_model_grid <- function(smoke = FALSE, max_classes = 7L, variants = "main") {
   stopifnot(all(variants %in% names(lcmm_variants)))
   grid <- do.call(rbind, lapply(variants, function(v) {
     vo <- lcmm_variants[[v]]$outcomes
@@ -76,13 +79,23 @@ make_model_grid <- function(smoke = FALSE, max_classes = 7L, variants = names(lc
     g$link    <- lcmm_variants[[v]]$link
     g
   }))
-  if (smoke) grid <- grid[grid$structure == "A" & grid$ng <= 2, ]
+  # smoke: structure A with 1-2 classes tests the machinery; the one-class
+  # structure I models (no gridsearch, ~3 s each before) time this machine.
+  # 4-class structure C (the published model, full gridsearch) is timed
+  # directly, since the stability analyses refit it 1,120 times.
+  if (smoke) grid <- grid[(grid$structure == "A" & grid$ng <= 2) | (grid$structure == "I" & grid$ng == 1) |
+                          (grid$structure == "C" & grid$ng == 4 & grid$variant == "main"), ]
   grid$structure_name <- vapply(grid$structure, function(s) lcmm_structures[[s]]$name, character(1))
   grid$model_name <- paste0(grid$ng, "class_", grid$structure_name, "_", grid$outcome_label, "_model",
                             ifelse(grid$variant == "main", "", paste0("__", grid$variant)))
   grid$seed <- 1e5L + 10000L * (match(grid$variant, names(lcmm_variants)) - 1L) +
     1000L * match(grid$structure, names(lcmm_structures)) +
     100L * match(grid$outcome_label, lcmm_outcomes) + grid$ng
+  # Longest models first (proportional-variance structures G and I, many
+  # classes), so that parallel workers do not wait on one slow model at the
+  # end. The order does not change any seed or result.
+  slow <- vapply(grid$structure, function(s) lcmm_structures[[s]]$nwg, logical(1))
+  grid <- grid[order(!slow, -grid$ng, grid$variant != "main"), ]
   rownames(grid) <- NULL
   stopifnot(!anyDuplicated(grid$model_name), !anyDuplicated(grid$seed))
   grid[c("model_name", "variant", "structure", "structure_name", "outcome_label", "outcome", "data", "covid", "link", "ng", "seed")]
@@ -173,7 +186,11 @@ fit_lcmm_task <- function(task, data, rep = 20L, maxiter = 1000L) {
 
 collect_lcmm_fits <- function(fits, variant = "main") {
   ok <- Filter(function(f) !is.null(f$model) && (is.null(variant) || f$variant %in% variant), fits)
-  stats::setNames(lapply(ok, `[[`, "model"), vapply(ok, `[[`, character(1), "model_name"))
+  out <- stats::setNames(lapply(ok, `[[`, "model"), vapply(ok, `[[`, character(1), "model_name"))
+  # grouped by variant, structure and outcome, classes ascending (the grid
+  # runs longest models first; the adequacy table needs k after k - 1)
+  nm <- names(out)
+  out[order(sub("^[0-9]+class_", "", nm), as.integer(sub("class_.*", "", nm)))]
 }
 
 # Relative entropy (1 = perfect separation) and smallest class share, from
@@ -279,4 +296,74 @@ check_class_keys <- function(lcmm_fit, data) {
          paste(res$model_name[res$unknown > 0 | res$missing > 0], collapse = ", "))
   }
   res
+}
+
+
+# -------------------------------------------------------------------------
+# Fit on one machine, analyse on another
+# export_lcmm_fit(): writes one fitted task (the list fit_lcmm_task()
+#   returns) to <dir>/<model_name>.rds. Returns the path.
+# import_lcmm_task(): reads it back for a grid row, so lcmm_fit and every
+#   downstream target run unchanged on the analysis machine without
+#   refitting. Stops if the file is missing or its seed differs.
+# -------------------------------------------------------------------------
+
+export_lcmm_fit <- function(fit, dir) {
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  path <- file.path(dir, paste0(fit$model_name, ".rds"))
+  saveRDS(fit, path, compress = "xz")
+  path
+}
+
+import_lcmm_task <- function(task, dir) {
+  stopifnot(nrow(task) == 1)
+  path <- file.path(dir, paste0(task$model_name, ".rds"))
+  if (!file.exists(path)) stop("no exported fit for ", task$model_name, " in ", dir)
+  fit <- readRDS(path)
+  stopifnot(identical(fit$model_name, task$model_name), identical(as.integer(fit$seed), as.integer(task$seed)))
+  fit
+}
+
+
+# -------------------------------------------------------------------------
+# estimate_lcmm_runtime()
+# data/previous_lcmm_runtimes.csv: final-fit run time (lcmm $runtime) and
+# iterations of each main-grid model in the previous run. Seconds per
+# iteration come from there. Machine speed: smoke-test minutes of the
+# one-class structure I models (no gridsearch) against their previous time.
+# Each model with 2+ classes costs rep departures of up to `maxiter`
+# iterations plus the final fit, so two figures are given:
+#   typical: departures stop after `typical_iter` iterations
+#   worst:   every departure runs to maxiter
+# Variants take the time of the main model with the same structure,
+# outcome and classes (x beta_factor for the beta link, an assumption).
+# Wall time: longest-first on `workers` cores, never below the longest model.
+# -------------------------------------------------------------------------
+
+estimate_lcmm_runtime <- function(smoke_log, previous, grid, workers = 1L, rep = 20L, maxiter = 1000L,
+                                  typical_iter = 100L, beta_factor = 3) {
+  cal <- merge(smoke_log[c("model_name", "minutes")], previous, by = "model_name")
+  cal <- cal[grepl("^1class_cubic_random_effects_prop", cal$model_name) & cal$minutes > 0, ]
+  speed <- if (nrow(cal)) stats::median(60 * cal$minutes / cal$runtime_sec) else NA_real_
+  if (is.na(speed)) { warning("no calibration model in the smoke log; assuming the previous machine's speed"); speed <- 1 }
+
+  base <- sub("__.*$", "", grid$model_name)
+  spi  <- (previous$runtime_sec / pmax(previous$niter, 1))[match(base, previous$model_name)]
+  spi[is.na(spi)] <- stats::median(previous$runtime_sec / pmax(previous$niter, 1))
+  mult <- speed * ifelse(grid$link == "beta", beta_factor, 1)
+  iter_typical <- ifelse(grid$ng == 1, 50, rep * typical_iter + 100)
+  iter_worst   <- ifelse(grid$ng == 1, 500, rep * maxiter + 500)
+  # models timed in the smoke test (same structure, outcome, classes) are
+  # used as measured, for both scenarios
+  measured <- smoke_log$minutes[match(sub("__.*$", "", grid$model_name), smoke_log$model_name)] / 60
+
+  wall <- function(h) { load <- numeric(workers); for (x in sort(h, decreasing = TRUE)) { i <- which.min(load); load[i] <- load[i] + x }; max(load) }
+  one <- function(iter, label) {
+    h <- mult * spi * iter / 3600
+    h[!is.na(measured)] <- measured[!is.na(measured)]
+    data.frame(scenario = label, models = nrow(grid), workers = workers, speed_vs_previous = round(speed, 2),
+               cpu_hours = round(sum(h), 1), longest_model_hours = round(max(h), 1), wall_hours = round(wall(h), 1))
+  }
+  rbind(one(iter_typical, paste0("departures stop at ", typical_iter, " iterations")),
+        one(iter_worst, paste0("every departure runs to ", maxiter, " iterations")))
 }

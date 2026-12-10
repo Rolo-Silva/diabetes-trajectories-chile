@@ -42,17 +42,41 @@ replication of the previous result with the comuna-code join.
 
 ## 3. Trajectory classes (LCMM): descriptive only
 
-- Appendix A grid (structures A-I x 1-7 classes x 2 outcomes) in five
-  variants, all run by default: `main` (published), `covid`, `reporting`,
-  `all_comunas`, `beta_link`.
-- Selection within each variant x outcome (`select_lcmm_models()`):
-  converged; smallest class >= 5% of comunas; lowest BIC. Entropy is
-  reported, not used. 3 and 4 classes are always reported side by side.
-- The 2020 term is part of the primary LCMM specification (`covid`); `main`
-  is kept as the published comparison.
-- Report plainly if a one-class model with random effects has a lower BIC
-  than the chosen class model.
-- No group-based (binomial) trajectory model.
+Steps, as in Appendix A (Lennon et al. 2018 framework):
+
+1. Candidate space: structures A-I x 1-7 classes x 2 outcomes, hlme()
+   (lcmm() for the beta link), one-class model as gridsearch anchor,
+   20 departures, fixed seed per model.
+2. Variants (tiers): `main` (published), `covid`, `reporting`,
+   `all_comunas`, `beta_link`.
+3. Adequacy table for every fit (`model_adequacy_table`,
+   `model_adequacy_table_variants`): classes, log-likelihood, parameters,
+   AIC, BIC, SABIC, ICL, relative entropy, class proportions, smallest
+   class (% and n), lowest APPA, lowest OCC, highest mismatch (LCTMtools),
+   adjacent-model LRT p, degree of separation (class-size-weighted
+   Mahalanobis distance between class mean trajectories).
+4. Selection within each variant x outcome (`select_lcmm_models()`):
+   converged; smallest class >= 5% of comunas (hard); lowest BIC.
+   Appendix A criteria reported for the selected model: relative entropy
+   > 0.70, lowest APPA > 0.70, lowest OCC > 5; mismatch and DoS as
+   diagnostics only. 3 and 4 classes always reported side by side.
+5. Graphical checks (spaghetti, mean trajectories, residuals) for the
+   selected models.
+6. Stability (Appendix A validation), `resampling_summary`: keep 90/80/70%
+   of comunas; remove 5/10/15/20% of comuna-years; 20 seeds each; 3 and 4
+   classes; `main` and `covid`; structure C. Compared with the full-sample
+   fit after class matching: RMSE and max |difference| of class curves,
+   class agreement of retained comunas.
+   Tolerance, PROPOSAL to approve before the run: a class is stable if,
+   across seeds, median RMSE <= 0.02 (2 points), 90th percentile of
+   max |difference| <= 0.05 (5 points), and median agreement >= 0.80.
+7. Report plainly if a one-class model with random effects has a lower
+   BIC than the selected class model.
+
+The 2020 term is part of the primary LCMM specification (`covid`); `main`
+is kept as the published comparison. No group-based (binomial) trajectory
+model. GLMM counterpart of step 6: `glmm_resampling_summary` (5-95%
+range of the year x covariate terms across seeds against the full fit).
 
 ## 4. Wording fixed in advance
 

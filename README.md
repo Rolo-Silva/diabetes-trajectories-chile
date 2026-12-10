@@ -68,7 +68,8 @@ By default, the sensitivity analyses run with `sensitivity_seeds = 1L`. For the 
 │   ├── 08_lcmm_grid.R              # Appendix A model grid (one targets branch per model)
 │   ├── 09_glmm.R                   # primary binomial multilevel models + all sensitivity specs
 │   ├── 10_replication.R            # previous result refitted with the comuna-code join
-│   └── 11_three_step.R             # ML three-step, CR1 by Servicio
+│   ├── 11_three_step.R             # ML three-step, CR1 by Servicio
+│   └── 12_resampling.R             # Appendix A stability refits (comunas, points), 20 seeds
 ├── scripts/                        # Review analyses (review_*.R)
 ├── tests/testthat/                 # Tests of the data construction
 ├── RUNNING.md                      # Inputs, settings and run commands

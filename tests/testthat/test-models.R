@@ -11,7 +11,7 @@ test_that("the grid has 126 main models, fixed unique seeds and published names"
   g <- make_model_grid(variants = "main")
   expect_equal(nrow(g), 126)
   expect_true("4class_cubic_nre_drsc_model" %in% g$model_name)
-  g_all <- make_model_grid()
+  g_all <- make_model_grid(variants = names(lcmm_variants))
   expect_equal(nrow(g_all), 126 * 4 + 63)
   expect_false(anyDuplicated(g_all$seed) > 0)
   expect_equal(g_all$seed[g_all$model_name == "4class_cubic_nre_drsc_model"],
@@ -77,4 +77,22 @@ test_that("the ML three-step solves its score equations", {
   r <- ml3step(post, X, ref = 1, cluster = sample(1:15, n, TRUE))
   expect_lt(r$max_abs_score_sum[1], 1e-3)
   expect_gt(r$estimate[r$term == "x"], 0)
+})
+
+test_that("an exported fit is imported unchanged and a wrong seed stops the import", {
+  g <- make_model_grid(variants = "main")[1, ]
+  fit <- list(model_name = g$model_name, seed = g$seed, model = list(ng = 1), error = NA)
+  dir <- tempfile()
+  export_lcmm_fit(fit, dir)
+  expect_identical(import_lcmm_task(g, dir), fit)
+  g2 <- g; g2$seed <- g$seed + 1L
+  expect_error(import_lcmm_task(g2, dir))
+})
+
+test_that("tiers cover every variant once and the stability grid has 1,120 fits", {
+  expect_setequal(unlist(lcmm_tiers), names(lcmm_variants))
+  source(file.path("..", "..", "R", "12_resampling.R"), chdir = TRUE)
+  r <- make_resampling_grid()
+  expect_equal(nrow(r), 7 * 20 * 2 * 2 * 2)
+  expect_true(all(r$reference %in% make_model_grid(variants = c("main", "covid"))$model_name))
 })

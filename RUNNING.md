@@ -1,6 +1,11 @@
-# Running the coverage rebuild and the LCMM grid
+# Running the analysis: fit in the TRE, analyse on the Mac
 
-The pipeline builds municipal coverage from the verified DEIS REM copy and fits the 126 candidate models of Appendix A (structures A to I, 1 to 7 classes, both outcomes), in five pre-specified variants (567 models), and the primary binomial multilevel models with every sensitivity analysis. Rules: `docs/model_selection_protocol.md` (fixed 2026-12-10). It has no machine-specific paths: everything is set with environment variables.
+Two machines, one pipeline:
+
+- **Fitting machine** (NEL DESP TRE, many cores): only the LCMM fits (Appendix A grid in tiers, and the Appendix A stability refits). Each fit is written to its own file in `lcmm_export/`.
+- **Analysis machine** (the Mac): reads `lcmm_export/` instead of refitting (`LCMM_IMPORT_DIR`) and runs everything else: GLMMs and their sensitivity analyses, adequacy tables, selection, stability comparison, replication, three-step, tables and figures.
+
+Nothing here has a machine-specific path; everything is set with environment variables. Rules: `docs/model_selection_protocol.md`.
 
 ## 1. Inputs
 
@@ -12,62 +17,98 @@ The pipeline builds municipal coverage from the verified DEIS REM copy and fits 
 
 Only the P series is needed: copy `SERIES REM/manifest.csv` and `SERIES REM/P/2011` to `SERIES REM/P/2023`, keeping the folder layout.
 
-## 2. Packages
+## 2. Packages, including a TRE without internet
 
-R 4.2 or later, with:
+R 4.2 or later. Packages: `targets tarchetypes crew lcmm dplyr tidyr readxl janitor readr stringr stringi lubridate forcats ggplot2 glue purrr patchwork cowplot ggsci scales psych MASS tibble rlang nnet broom lme4 lmerTest glmmTMB testthat sandwich renv`, plus `LCTMtools` from GitHub (`hlennon/LCTMtools`). The fitting machine needs only `targets tarchetypes crew lcmm dplyr tidyr readxl purrr tibble rlang`.
+
+If the TRE has no internet, build a package bundle on the Mac and carry it in with the code:
 
 ```r
-install.packages(c("targets", "tarchetypes", "crew", "lcmm", "dplyr", "tidyr", "readxl", "janitor",
-                   "readr", "stringr", "stringi", "lubridate", "forcats", "ggplot2", "glue", "purrr",
-                   "patchwork", "cowplot", "ggsci", "scales", "psych", "MASS", "tibble", "rlang",
-                   "nnet", "broom", "lme4", "lmerTest", "glmmTMB", "testthat", "sandwich"))
-remotes::install_github("hlennon/LCTMtools")
+# on the Mac, same R minor version as the TRE
+pk <- c("targets", "tarchetypes", "crew", "lcmm", "dplyr", "tidyr", "readxl", "purrr", "tibble", "rlang")
+deps <- tools::package_dependencies(pk, db = available.packages(), recursive = TRUE)
+all <- unique(c(pk, unlist(deps)))
+all <- setdiff(all, rownames(installed.packages(priority = "base")))
+dir.create("tre_packages")
+download.packages(all, destdir = "tre_packages", type = "source")
+tools::write_PACKAGES("tre_packages", type = "source")
+renv::snapshot(packages = pk, lockfile = "tre_packages/renv.lock")   # versions, for the record
 ```
 
-`crew` is only needed to fit models in parallel.
+```r
+# in the TRE (needs a compiler for lcmm; ask the TRE team if not available)
+install.packages(c("targets", "tarchetypes", "crew", "lcmm", "dplyr", "tidyr", "readxl", "purrr", "tibble", "rlang"),
+                 repos = paste0("file://", normalizePath("tre_packages")), type = "source")
+```
+
+What goes into the TRE: this repository, the bundle, and `SERIES REM/manifest.csv` + `SERIES REM/P/2011` to `P/2023` (public aggregate DEIS data, about 0.9 GB). No person-level data is used. What comes out: `lcmm_export/` (fitted models on public aggregates) and `run.log`.
 
 ## 3. Settings
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `REM_DIR` | none (required) | the `SERIES REM` folder |
-| `COVARIATE_DIR` | none | folder with the two covariate files |
-| `LCMM_WORKERS` | 1 | models fitted at once (needs `crew`); one model uses one core |
-| `LCMM_REP` | 20 | random departures per gridsearch, as in Appendix A |
-| `LCMM_MAXITER` | 1000 | iterations per departure, as in Appendix A |
-| `LCMM_SMOKE` | false | `true` fits only structure A with 1 and 2 classes |
-| `LCMM_VARIANTS` | all five | comma-separated subset of `main`, `covid` (2020 term), `reporting` (missing fundus rows as missing; screening only), `all_comunas` (no quintile exclusion), `beta_link` (lcmm() with beta link). All five: 567 models |
+| `COVARIATE_DIR` | none | IDC and PNDR files (analysis machine only) |
+| `LCMM_WORKERS` | 1 | fits run at once (needs `crew`); one fit uses one core |
+| `LCMM_VARIANTS` | `1` | tiers and/or variant names: `1` = main (126); `2` = covid, reporting, all_comunas (315); `3` = beta_link (126). E.g. `1,2` |
+| `LCMM_REP` | 20 | random departures per gridsearch (Appendix A) |
+| `LCMM_MAXITER` | 1000 | iterations per departure (Appendix A) |
+| `LCMM_SMOKE` | false | `true` fits 8 small models and times this machine |
+| `RESAMPLING_SEEDS` | 20 | seeds per stability scenario |
+| `LCMM_RESAMPLING_STRUCTURE` | `C` | structure refitted in the stability analyses |
+| `LCMM_EXPORT_DIR` | `lcmm_export` | where each fit is written |
+| `LCMM_IMPORT_DIR` | empty | analysis machine: read fits from here instead of fitting |
 
-Seeds are fixed: the pipeline seed is 20261209 and each model has its own seed in `model_grid` (for example 101102 for structure A, screening, 2 classes), so any single model can be refitted and reproduced alone.
+Seeds are fixed per model (`model_grid$seed`, `resampling_grid$seed`), so any model can be refitted alone. Finished fits are stored in `_targets/` and never refitted: an interrupted run resumes, and a later tier only fits its own models. Within a tier the slowest structures (G and I, many classes) start first.
 
-## 4. Run
+## 4. Run time (previous run and estimate)
 
-From the repository root:
+The previous run's final fits are in `data/previous_lcmm_runtimes.csv` (lcmm's `$runtime`, which excludes the 20 gridsearch departures). They took 1.3 hours in all, almost all of it in structures G and I (proportional variance): three models did not converge in 500 iterations and took 17 to 36 minutes for the final fit alone. Each departure can run up to 1,000 iterations, so the departures, not the final fits, set the time. The smoke test measures this machine and writes `lcmm_runtime_estimate`, with two scenarios: departures that stop at about 100 iterations, and departures that all run to 1,000. Values for 30 workers at the previous machine's speed:
+
+| Block | Fits | CPU hours (100 / 1000 it.) | Wall hours, 30 workers |
+|---|---|---|---|
+| Tier 1, main | 126 | 67 / 660 | 4 / 36 |
+| Tier 2, covid + reporting + all_comunas | 315 | 170 / 1,620 | 6 / 54 |
+| Tier 3, beta_link (x3 assumed) | 126 | 200 / 1,970 | 11 / 108 |
+| Stability refits (structure C) | 1,120 | upper bounds, see smoke test | |
+
+These are rough: run times per iteration come from final fits, and for models that converged in one iteration they include fixed overheads. Use the smoke-test estimate, not this table, to plan.
+
+## 5. Run
+
+### a. Fitting machine (TRE)
 
 ```sh
 export REM_DIR="/path/to/SERIES REM"
 
-# a. data only (seconds): coverage_data and the audit trail
-Rscript -e 'targets::tar_make(names = c(coverage_data, coverage_data_all_years, june_substitutions))'
+# 1. data (seconds) and smoke test with timing (minutes)
+LCMM_SMOKE=true Rscript -e 'targets::tar_make(names = c(coverage_data, lcmm_fit_log, lcmm_runtime_estimate))'
+Rscript -e 'print(targets::tar_read(lcmm_fit_log)); print(targets::tar_read(lcmm_runtime_estimate))'
+Rscript -e 'targets::tar_invalidate(c(model_grid, lcmm_fit, lcmm_export))'
 
-# b. smoke test of the model machinery (minutes)
-LCMM_SMOKE=true Rscript -e 'targets::tar_make(names = lcmm_fit_log)'
-Rscript -e 'print(targets::tar_read(lcmm_fit_log))'
+# 2. tier 1 and the stability refits
+LCMM_WORKERS=30 LCMM_VARIANTS=1 nohup Rscript -e 'targets::tar_make(names = c(lcmm_export, lcmm_fit_log, resampling_export))' > run.log 2>&1 &
 
-# c. everything: 567 LCMM models, 16 GLMMs, bivariate GLMMs, all sensitivity targets
-Rscript -e 'targets::tar_invalidate(c(model_grid, lcmm_fit))'   # only after a smoke test
-LCMM_WORKERS=30 nohup Rscript -e 'targets::tar_make()' > run.log 2>&1 &
+# 3. later, tiers 2 and 3 (tier 1 fits are kept)
+LCMM_WORKERS=30 LCMM_VARIANTS=1,2 nohup Rscript -e 'targets::tar_make(names = c(lcmm_export, lcmm_fit_log))' >> run.log 2>&1 &
+LCMM_WORKERS=30 LCMM_VARIANTS=1,2,3 nohup Rscript -e 'targets::tar_make(names = c(lcmm_export, lcmm_fit_log))' >> run.log 2>&1 &
 ```
 
-The grid can be stopped and restarted: finished models are kept in `_targets/` and are not refitted. Check progress with `targets::tar_progress_branches()` and each model's status, BIC and time in `tar_read(lcmm_fit_log)`.
+Progress: `targets::tar_progress_branches()`; per-model status, BIC, entropy and minutes: `tar_read(lcmm_fit_log)`. Bring back the `lcmm_export/` folder (one `.rds` per fit, and `lcmm_export/resampling/`).
 
-## 5. What to bring back
+### b. Analysis machine (Mac)
 
-The whole `_targets/` folder (or at least: `lcmm_fit_log`, `lcmm_class_keys`, `lcmm_class_count_comparison`, `lcmm_selected`, `all_named_models`, `all_variant_models`, `glmm_fit`, `glmm_fit_summary`, `glmm_coefficients`, `glmm_spec_comparison`, `glmm_bivariate`, `glmm_bivariate_q1`, `glmm_re_correlations`, `coverage_gap_80`, `mixed_effects_sensitivity`, `multinom_servicio_clustered`, `three_step_servicio`, `published_replication`, `coverage_data`, `june_substitutions`). The data are public aggregates.
+```sh
+export REM_DIR="/Users/.../SERIES REM" COVARIATE_DIR="/Users/.../covariates"
+export LCMM_IMPORT_DIR="/path/to/lcmm_export" LCMM_VARIANTS=1,2,3   # the tiers that were fitted
+LCMM_WORKERS=6 Rscript -e 'targets::tar_make()'
+```
+
+With `LCMM_IMPORT_DIR` set, `lcmm_fit` and `resampling_fit` read the exported files (and stop if a file or seed is missing), so nothing is refitted. The GLMMs (16 + 2 bivariate, about 0.5 to 2 minutes each) and their 280 stability refits (about 0.5 minutes each) run here. The GLMM targets do not depend on any LCMM target and can run first: `targets::tar_make(names = c(glmm_fit_summary, glmm_spec_comparison, glmm_re_correlations, coverage_gap_80, glmm_resampling_summary))`.
 
 ## 6. After the run
 
-Figures, enrichment, cross-classification, multinomial and three-step targets read the `4class_cubic_nre_*` models and fixed class labels (for example "Increasing"). They run in the full pass, but after the refit the class order can change: relabel and rerun those targets afterwards. They take seconds and do not refit any LCMM or GLMM.
+Figures, enrichment, cross-classification, multinomial and three-step targets read the `4class_cubic_nre_*` models and fixed class labels (for example "Increasing"). After the refit the class order can change: relabel and rerun those targets. They take seconds and refit nothing.
 
 ## What changed in the data (December 2026 audit)
 
