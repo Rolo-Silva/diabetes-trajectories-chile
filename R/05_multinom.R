@@ -11,6 +11,9 @@
 # Functions:
 #   - run_multinom_MI():           single multinomial fit with MI pooling
 #                                   for one outcome and one reference class
+#   - multinom_cluster_vcov():     CR1 cluster-robust covariance for a
+#                                   nnet::multinom fit (item 10: comunas
+#                                   nested in Servicios de Salud)
 #   - make_multinom_validation():  orchestrator: runs all 4 ref_class × 2
 #                                   outcomes = 8 tables and returns them
 #                                   as a named list ready for downstream
@@ -33,7 +36,33 @@
 #   ref_class:    reference class for outcome (1..4)
 #   zone_ref:     reference level for zone (e.g. "Centre"). NULL = first level.
 #   urban_ref:    reference level for urbanicity (e.g. "Mixed"). NULL = first.
+#   cluster_col:  column with the cluster (e.g. "id_servicio"). NULL = model
+#                 standard errors, as published; otherwise CR1 cluster-
+#                 robust standard errors in every imputation before pooling.
 # -------------------------------------------------------------------------
+
+# Score of a multinomial logit for observation i and non-reference class k
+# is (y_ik - p_ik) x_i; bread is the model covariance (inverse Hessian).
+# Small-sample factor as Stata/sandwich CR1: G/(G-1) * (n-1)/(n-p).
+multinom_cluster_vcov <- function(fit, data, cluster) {
+  mf <- stats::model.frame(stats::formula(fit), data = data, na.action = stats::na.omit)
+  X  <- stats::model.matrix(stats::terms(mf), mf)
+  cl <- data[[cluster]][as.integer(rownames(mf))]
+  if (anyNA(cl)) stop("missing cluster values")
+  lev <- fit$lev
+  Y  <- outer(as.character(stats::model.response(mf)), lev, "==") * 1
+  P  <- stats::fitted(fit)
+  P  <- as.matrix(P)
+  if (ncol(P) == 1) P <- cbind(1 - P, P)
+  R  <- (Y - P)[, -1, drop = FALSE]
+  scores <- do.call(cbind, lapply(seq_len(ncol(R)), function(k) R[, k] * X))
+  colnames(scores) <- if (length(lev) == 2) colnames(X) else paste0(rep(lev[-1], each = ncol(X)), ":", colnames(X))
+  B  <- stats::vcov(fit)
+  scores <- scores[, colnames(B), drop = FALSE]
+  U  <- rowsum(scores, cl)
+  G  <- nrow(U); n <- nrow(X); k <- ncol(B)
+  (G / (G - 1)) * ((n - 1) / (n - k)) * B %*% crossprod(U) %*% B
+}
 
 run_multinom_MI <- function(data,
                             prob_cols,
@@ -41,7 +70,8 @@ run_multinom_MI <- function(data,
                             n_imp     = 10,
                             ref_class = 1,
                             zone_ref  = NULL,
-                            urban_ref = NULL) {
+                            urban_ref = NULL,
+                            cluster_col = NULL) {
   
   n_classes <- length(prob_cols)
   stopifnot(ref_class %in% seq_len(n_classes))
@@ -91,7 +121,16 @@ run_multinom_MI <- function(data,
   
   # ---- 3) Tidy each model ----
   
-  tidy_list <- lapply(models, broom::tidy)
+  tidy_list <- lapply(seq_along(models), function(i) {
+    td <- broom::tidy(models[[i]])
+    if (!is.null(cluster_col)) {
+      d  <- imputed_datasets[[i]]
+      rownames(d) <- NULL
+      se <- sqrt(diag(multinom_cluster_vcov(models[[i]], d, cluster_col)))
+      td$std.error <- unname(se[paste0(td$y.level, ":", td$term)])
+    }
+    td
+  })
   
   # ---- 4) Pool coefficients with Rubin's rules ----
   
@@ -141,6 +180,7 @@ run_multinom_MI <- function(data,
   
   attr(table_out, "outcome")   <- outcome_name
   attr(table_out, "ref_class") <- ref_class
+  attr(table_out, "cluster")   <- if (is.null(cluster_col)) NA_character_ else cluster_col
   
   table_out
 }
@@ -164,7 +204,8 @@ run_multinom_MI <- function(data,
 make_multinom_validation <- function(coverage_demographics_class,
                                      zone_ref  = "Centre",
                                      urban_ref = "Mixed",
-                                     n_imp     = 10) {
+                                     n_imp     = 10,
+                                     cluster_col = NULL) {
   
   prob_cols_dgcc <- c("prob1_dgcc", "prob2_dgcc", "prob3_dgcc", "prob4_dgcc")
   prob_cols_drsc <- c("prob1_drsc", "prob2_drsc", "prob3_drsc", "prob4_drsc")
@@ -179,7 +220,8 @@ make_multinom_validation <- function(coverage_demographics_class,
       n_imp        = n_imp,
       ref_class    = rc,
       zone_ref     = zone_ref,
-      urban_ref    = urban_ref
+      urban_ref    = urban_ref,
+      cluster_col  = cluster_col
     )
   })
   names(tables_dgcc) <- paste0("dgcc_ref", ref_classes)
@@ -192,7 +234,8 @@ make_multinom_validation <- function(coverage_demographics_class,
       n_imp        = n_imp,
       ref_class    = rc,
       zone_ref     = zone_ref,
-      urban_ref    = urban_ref
+      urban_ref    = urban_ref,
+      cluster_col  = cluster_col
     )
   })
   names(tables_drsc) <- paste0("drsc_ref", ref_classes)

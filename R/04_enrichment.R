@@ -186,8 +186,9 @@ make_coverage_classes <- function(all_named_models) {
 
 make_coverage_summary <- function(coverage_data_enriched) {
   
+  # Grouped by the comuna code (id), not the name.
   coverage_data_enriched |>
-    dplyr::group_by(comuna) |>
+    dplyr::group_by(id) |>
     dplyr::arrange(ano, .by_group = TRUE) |>
     dplyr::summarise(
       n_years   = dplyr::n_distinct(ano),
@@ -265,7 +266,7 @@ make_coverage_demographics_class <- function(coverage_data_enriched,
   
   additional_data <- coverage_data_enriched |>
     dplyr::select(
-      comuna, id, id_comuna, id_region, region_cov,
+      comuna, id, id_comuna, id_region, region_cov, id_servicio, servicio_salud,
       zone, urbanicity,
       bienestar, economia, educacion, idc, ranking,
       n_habitantes, km_2, densidad
@@ -273,8 +274,12 @@ make_coverage_demographics_class <- function(coverage_data_enriched,
     dplyr::distinct() |>
     dplyr::mutate(scaled_idc = as.numeric(scale(idc)))
   
+  # Every join is on the comuna code (id), one row per comuna (audit item
+  # 2). Melipeuco is excluded upstream, so it has a class but no row here.
+  stopifnot(!anyDuplicated(additional_data$id), !anyDuplicated(coverage_classes$id))
+
   coverage_summary_demographics <- coverage_summary |>
-    dplyr::left_join(additional_data, by = "comuna")
+    dplyr::left_join(additional_data, by = "id")
   
   coverage_summary_demographics |>
     dplyr::left_join(coverage_classes, by = "id")

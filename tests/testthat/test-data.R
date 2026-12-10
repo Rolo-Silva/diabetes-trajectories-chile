@@ -54,3 +54,21 @@ test_that("glycaemic control uses ages 15-79 from 2014 and all ages before", {
   expect_equal(cv$dgcc_all_ages[1], 13 / 36)
   expect_equal(cv$drsc[1], 9 / 36)
 })
+
+test_that("the subject id is the comuna code, whatever the row order or filter", {
+  rows <- c(row(12, 5, "05-100", "P4150602", "04101", 20), row(12, 5, "05-100", "P4190950", "04101", 5),
+            row(12, 5, "05-200", "P4150602", "04102", 40), row(12, 5, "05-200", "P4190950", "04102", 10))
+  est <- read_rem_p4(write_rem(rows))
+  est$cut <- 12L; est$id_comuna <- est$id_comuna_raw; est$comuna <- ifelse(est$id_comuna == "04101", "A", "B")
+  est$id_region <- "04"; est$region <- "De Coquimbo"; est$servicio_salud <- "Coquimbo"; est$id_servicio <- "05"
+  est2 <- rbind(est, transform(est, year = 2018L))
+  cv  <- make_coverage_data(est2, q1_exclusion = FALSE)
+  cvr <- make_coverage_data(est2[rev(seq_len(nrow(est2))), ], q1_exclusion = FALSE)
+  cvf <- make_coverage_data(est2[est2$id_comuna == "04102", ], q1_exclusion = FALSE)
+  expect_equal(cv$id, as.integer(cv$id_comuna))
+  expect_equal(sort(unique(cv$id)), c(4101L, 4102L))
+  expect_equal(cvf$id[1], 4102L)
+  expect_equal(cv[order(cv$id, cv$ano), c("id", "drsc")], cvr[order(cvr$id, cvr$ano), c("id", "drsc")],
+               ignore_attr = TRUE)
+  expect_equal(cv$drsc_num / cv$drsc_den, cv$drsc)
+})

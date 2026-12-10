@@ -19,6 +19,9 @@
 #      fundus row (drsc_reporting), because an absent row is summed as zero.
 #   5. Cells are parsed as numbers (a decimal cell is rounded and flagged,
 #      not turned into NA).
+#   6. The subject id is the numeric comuna code, so classes are joined to
+#      municipalities by code only (the published run joined classes fitted
+#      on an older data version by a position-based id).
 #
 # Functions:
 #   - rem_p4_codes, rem_p4_files():   codes used; manifest check and paths
@@ -253,7 +256,15 @@ make_coverage_data <- function(est, q1_exclusion = TRUE) {
       dm_coverage        = dplyr::if_else(egcc_all_ages_flag, dm_hg_menor7_all_ages / dm, dm_hg_menor7_15_79 / dm_15_79),
       dm_coverage_all_ages = dm_hg_menor7_all_ages / dm,
       drs_coverage       = dm_fo / dm,
-      drs_coverage_reporting = dplyr::if_else(dm_reporting_fundus > 0, dm_fo / dm_reporting_fundus, NA_real_)
+      drs_coverage_reporting = dplyr::if_else(dm_reporting_fundus > 0, dm_fo / dm_reporting_fundus, NA_real_),
+      # Counts for binomial models: numerator capped at the denominator, as
+      # the proportions are truncated at 1 below.
+      dgcc_den = dplyr::if_else(egcc_all_ages_flag, dm, dm_15_79),
+      dgcc_num = pmin(dm_hg_menor7, dgcc_den),
+      drsc_den = dm,
+      drsc_num = pmin(dm_fo, dm),
+      drsc_reporting_den = dplyr::if_else(dm_reporting_fundus > 0, dm_reporting_fundus, NA_real_),
+      drsc_reporting_num = pmin(dm_fo, drsc_reporting_den)
     )
 
   if (q1_exclusion) {
@@ -268,13 +279,17 @@ make_coverage_data <- function(est, q1_exclusion = TRUE) {
     dplyr::mutate(drs_coverage = pmin(drs_coverage, 1), drs_coverage_reporting = pmin(drs_coverage_reporting, 1)) |>
     dplyr::arrange(ano, comuna) |>
     dplyr::mutate(comuna2 = match(comuna, unique(comuna)), ano2 = ano - 2011) |>
-    dplyr::group_by(comuna2) |>
+    dplyr::group_by(id_comuna) |>
     dplyr::filter(dplyr::n() >= 2) |>
     dplyr::ungroup() |>
-    dplyr::arrange(comuna2, ano) |>
+    dplyr::arrange(id_comuna, ano) |>
     dplyr::mutate(
       year = ano - 2011L,
-      id   = comuna2,
+      # The subject key is the comuna code itself (e.g. 5101 for 05101), never
+      # a row or sort position: fitted classes (pprob$id) then map back to the
+      # right municipality whatever data version or filter produced them.
+      id   = as.integer(id_comuna),
+      covid2020 = as.integer(ano == 2020L),
       drsc = drs_coverage,
       drsc_reporting = drs_coverage_reporting,
       dgcc = dm_coverage,

@@ -79,6 +79,8 @@
       ano        = as.numeric(ano),
       dgcc       = as.numeric(dgcc),
       drsc       = as.numeric(drsc),
+      dm         = as.numeric(dm),
+      id_servicio = as.character(id_servicio),
       idc        = as.numeric(idc),
       urbanicity = dplyr::case_when(
         urbanicity == "Rural" ~ "Rural",
@@ -250,3 +252,72 @@ make_mixed_effects_analysis <- function(coverage_data_enriched) {
   )
 }
 
+
+
+# -------------------------------------------------------------------------
+# make_mixed_effects_sensitivity()
+# Items 8 and 10 of the November audit. The INTERACTION model of
+# make_mixed_effects_analysis() refitted three ways per outcome:
+#   weighted:  precision weights = registered diabetics (dm), scaled to
+#              mean 1, so large comunas count more (item 8)
+#   servicio:  random intercept for Servicio de Salud above comuna (item 10)
+#   both:      weights and Servicio level together
+# Returns the fits, their tidy coefficients, and a table of the year x
+# covariate terms across specifications, with the unweighted comuna-only
+# model as reference.
+# -------------------------------------------------------------------------
+
+make_mixed_effects_sensitivity <- function(coverage_data_enriched) {
+
+  df_long <- .me_build_long_data(coverage_data_enriched)
+  rhs <- "year_c * (idc_mean_z + urbanicity + zone)"
+
+  specs <- list(
+    reference = list(re = "(1 | id)",                     weighted = FALSE),
+    weighted  = list(re = "(1 | id)",                     weighted = TRUE),
+    servicio  = list(re = "(1 | id_servicio) + (1 | id)", weighted = FALSE),
+    both      = list(re = "(1 | id_servicio) + (1 | id)", weighted = TRUE)
+  )
+
+  fits <- list()
+  for (outcome in c("dgcc", "drsc")) {
+    d <- df_long[stats::complete.cases(df_long[c(outcome, "year_c", "idc_mean_z", "urbanicity", "zone", "dm", "id_servicio")]), ]
+    d$w <- d$dm / mean(d$dm)
+    for (sp in names(specs)) {
+      f <- stats::as.formula(paste(outcome, "~", rhs, "+", specs[[sp]]$re))
+      fits[[paste(outcome, sp, sep = "_")]] <- if (specs[[sp]]$weighted) {
+        lmerTest::lmer(f, data = d, REML = FALSE, weights = w)
+      } else {
+        lmerTest::lmer(f, data = d, REML = FALSE)
+      }
+    }
+  }
+
+  results <- lapply(fits, .me_extract_lmer_results)
+
+  slope_terms <- dplyr::bind_rows(lapply(names(results), function(n) {
+    r <- results[[n]]
+    r <- r[grepl("^year_c", r$term), ]
+    r$outcome <- sub("_.*", "", n)
+    r$specification <- sub("^[^_]+_", "", n)
+    r
+  })) |>
+    dplyr::mutate(
+      beta_ci = sprintf("%.4f (%.4f, %.4f)", estimate, conf.low, conf.high),
+      p_value = dplyr::if_else(p.value < 0.001, "<0.001", sprintf("%.3f", p.value))
+    ) |>
+    dplyr::select(outcome, term, specification, beta_ci, p_value) |>
+    tidyr::pivot_wider(names_from = specification, values_from = c(beta_ci, p_value))
+
+  # Servicio variance and LRT for adding the Servicio level (boundary test,
+  # p-value conservative).
+  servicio_lrt <- dplyr::bind_rows(lapply(c("dgcc", "drsc"), function(o) {
+    a <- stats::anova(fits[[paste0(o, "_reference")]], fits[[paste0(o, "_servicio")]])
+    vc <- as.data.frame(lme4::VarCorr(fits[[paste0(o, "_servicio")]]))
+    tibble::tibble(outcome = o, chisq = a$Chisq[2], df = a$Df[2], p = a$`Pr(>Chisq)`[2],
+                   var_servicio = vc$vcov[vc$grp == "id_servicio"], var_comuna = vc$vcov[vc$grp == "id"],
+                   var_residual = vc$vcov[vc$grp == "Residual"])
+  }))
+
+  list(models = fits, results = results, slope_terms = slope_terms, servicio_lrt = servicio_lrt)
+}

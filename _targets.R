@@ -32,7 +32,7 @@ tar_option_set(
     "ggsci", "scales", "psych", "grid", "MASS",
     "tibble", "rlang",
     "nnet", "broom",
-    "lme4", "lmerTest"
+    "lme4", "lmerTest", "flexmix"
   ),
   controller = controller,
   seed = 20261209
@@ -126,21 +126,32 @@ list(
 
   # -------------------------------------------------------------------------
   # 5. Trajectory models: the Appendix A grid
-  #    9 structures (A to I) x 7 classes x 2 outcomes = 126 models, one
-  #    dynamic branch each, fitted with the published procedure (hlme; for
-  #    2+ classes, gridsearch from the one-class model). Each branch has a
-  #    fixed seed. all_named_models collects them under the published names
+  #    9 structures (A to I) x 7 classes x 2 outcomes = 126 models per
+  #    variant, one dynamic branch each, fitted with the published procedure
+  #    (hlme; for 2+ classes, gridsearch from the one-class model). Each
+  #    branch has a fixed seed. LCMM_VARIANTS (comma-separated) adds the
+  #    pre-specified sensitivity variants: covid (2020 term), reporting
+  #    (missing fundus rows as missing, 63 models), all_comunas (no Q1
+  #    exclusion). Default "main" only; all four = 441 models.
+  #    all_named_models collects the main variant under the published names
   #    (e.g. "4class_cubic_nre_drsc_model") so that the targets below run
-  #    unchanged. A failed fit is stored as NULL with its error message.
+  #    unchanged; all_variant_models holds the others. A failed fit is
+  #    stored as NULL with its error message.
   # -------------------------------------------------------------------------
 
-  tar_target(model_grid, make_model_grid(smoke = identical(tolower(Sys.getenv("LCMM_SMOKE")), "true"))),
+  tar_target(
+    model_grid,
+    make_model_grid(
+      smoke    = identical(tolower(Sys.getenv("LCMM_SMOKE")), "true"),
+      variants = trimws(strsplit(Sys.getenv("LCMM_VARIANTS", "main"), ",")[[1]])
+    )
+  ),
 
   tar_target(
     lcmm_fit,
     fit_lcmm_task(
       task    = model_grid,
-      data    = coverage_data,
+      data    = list(main = coverage_data, all_comunas = coverage_data_all_years),
       rep     = as.integer(Sys.getenv("LCMM_REP", "20")),
       maxiter = as.integer(Sys.getenv("LCMM_MAXITER", "1000"))
     ),
@@ -151,7 +162,23 @@ list(
 
   tar_target(lcmm_fit_log, summarise_lcmm_fits(lcmm_fit)),
 
-  tar_target(all_named_models, collect_lcmm_fits(lcmm_fit)),
+  # Stops the pipeline if any class id is not a comuna code of its data.
+  tar_target(
+    lcmm_class_keys,
+    check_class_keys(lcmm_fit, list(main = coverage_data, all_comunas = coverage_data_all_years))
+  ),
+
+  # 3 vs 4 classes side by side, and the pre-specified selection
+  # (docs/model_selection_protocol.md).
+  tar_target(lcmm_class_count_comparison, compare_class_counts(lcmm_fit_log, model_grid)),
+  tar_target(lcmm_selected, select_lcmm_models(lcmm_fit_log, model_grid)),
+
+  tar_target(all_variant_models, collect_lcmm_fits(lcmm_fit, variant = setdiff(names(lcmm_variants), "main"))),
+
+  tar_target(all_named_models, {
+    lcmm_class_keys
+    collect_lcmm_fits(lcmm_fit, variant = "main")
+  }),
   
   tar_target(
     model_inventory,
@@ -394,6 +421,43 @@ list(
     make_mixed_effects_analysis(
       coverage_data_enriched = coverage_data_enriched
     )
+  ),
+
+  # -------------------------------------------------------------------------
+  # 18. Sensitivity analyses for the November audit (items 4, 8, 10)
+  #   - binomial trajectories on counts, every comuna (items 4 and 8)
+  #   - interaction model weighted by registrants and with a Servicio level
+  #   - multinomial with CR1 standard errors clustered by Servicio
+  # -------------------------------------------------------------------------
+
+  tar_target(binomial_outcome, c("drsc", "dgcc", "drsc_reporting")),
+
+  tar_target(
+    binomial_fits,
+    fit_binomial_trajectories(coverage_data_all_years, binomial_outcome, max_classes = 7L, nrep = 10L),
+    pattern   = map(binomial_outcome),
+    iteration = "list"
+  ),
+
+  tar_target(
+    binomial_fit_summary,
+    dplyr::bind_rows(lapply(binomial_fits, summarise_binomial_fits))
+  ),
+
+  tar_target(
+    mixed_effects_sensitivity,
+    make_mixed_effects_sensitivity(coverage_data_enriched)
+  ),
+
+  tar_target(
+    multinom_servicio_clustered,
+    make_multinom_validation(
+      coverage_demographics_class = coverage_demographics_class,
+      zone_ref    = "Centre",
+      urban_ref   = "Mixed",
+      n_imp       = 10,
+      cluster_col = "id_servicio"
+    )
   )
-  
+
 )
