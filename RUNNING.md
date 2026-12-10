@@ -110,6 +110,23 @@ With `LCMM_IMPORT_DIR` set, `lcmm_fit` and `resampling_fit` read the exported fi
 
 Figures, enrichment, cross-classification, multinomial and three-step targets read the `4class_cubic_nre_*` models and fixed class labels (for example "Increasing"). After the refit the class order can change: relabel and rerun those targets. They take seconds and refit nothing.
 
+## 7. Effective coverage of type 2 diabetes (national and regional; Mac only)
+
+Code: `R/13_effective_coverage.R`, targets in section 19 of `_targets.R`. Run on the Mac:
+`targets::tar_make(names = c(effective_coverage_file, p4_region_totals_file))`. Needs `SERIES REM/P/2011` to `P/2025`.
+
+Hand downloads (the cloud session cannot reach these sites):
+
+| Input | Source | Setting |
+|---|---|---|
+| INE population estimates and projections by comuna, sex and single age (base 2017) | ine.gob.cl, Estadísticas > Demografía > Proyecciones de población | `INE_POPULATION_FILE` (xlsx with columns Comuna, Sexo, Edad, Poblacion <year>) |
+| ENS 2009-10 and ENS 2016-17 microdata, with the laboratory module and codebook | epi.minsal.cl, Bases de datos | `ENS_2009_FILE`, `ENS_2016_FILE` (sav, dta, csv or rds); then fill `ens_variable_map` in `_targets.R` from each codebook |
+| FONASA beneficiaries by region, sex and age group (optional) | FONASA open data | `FONASA_FILE`: csv with year, id_region ("01".."16"), sex (men/women), age_lower, age_upper, beneficiaries |
+
+Without the ENS microdata the pipeline uses `data/ens_published_prevalence.csv` (official age-group figures, fasting glucose >= 126 only, both sexes). That definition leaves out treated people with fasting glucose below 126, so need is underestimated and coverage overestimated; treat those results as interim.
+
+Outputs: `outputs/effective_coverage/effective_coverage_region_year.csv` (need, in care, controlled, care coverage, effective coverage, control among those in care; by region and Chile, year, prevalence scenario, definition and population source) and `p4_region_totals.csv` (REM numerators, all ages).
+
 ## What changed in the data (December 2026 audit)
 
 - Yearly files come from the verified `SERIES REM` copy. The 2016, 2019 and 2021 files used before were older DEIS releases.

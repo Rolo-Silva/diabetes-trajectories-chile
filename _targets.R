@@ -51,6 +51,21 @@ lcmm_variant_setting <- function() {
   unique(unlist(lapply(x, function(v) if (v %in% names(lcmm_tiers)) lcmm_tiers[[v]] else v)))
 }
 study_years   <- 2011:2023
+effcov_years  <- 2011:2025   # effective coverage context (R/13): latest REM year held
+
+# Effective coverage inputs (hand downloads, RUNNING.md section 7)
+ens_files  <- c("2010" = Sys.getenv("ENS_2009_FILE", ""), "2017" = Sys.getenv("ENS_2016_FILE", ""))
+ine_file   <- Sys.getenv("INE_POPULATION_FILE", "")
+fonasa_file <- Sys.getenv("FONASA_FILE", "")
+
+# ENS variable names per wave: fill from each wave's codebook before use.
+# NA means "not yet checked"; the ENS microdata targets stop until filled.
+ens_variable_map <- list(
+  "2010" = list(age = NA, sex = NA, sex_men_code = 1, fasting_glucose = NA, self_report_dx = NA,
+                self_report_yes_codes = 1, lab_weight = NA, strata = NA, psu = NA),
+  "2017" = list(age = NA, sex = NA, sex_men_code = 1, fasting_glucose = NA, self_report_dx = NA,
+                self_report_yes_codes = 1, lab_weight = NA, strata = NA, psu = NA)
+)
 
 list(
 
@@ -563,6 +578,84 @@ list(
 
   # Vermunt ML three-step, CR1 by Servicio (ported from scripts/review_02)
   tar_target(three_step_servicio, make_three_step(coverage_demographics_class)),
+
+  # -------------------------------------------------------------------------
+  # 19. Effective coverage of type 2 diabetes care, national and regional
+  #     (R/13; context for chapter 1, not a comuna analysis). REM 2011-2025.
+  #     Prevalence: ENS microdata when ENS_2009_FILE / ENS_2016_FILE are set
+  #     and ens_variable_map is filled; otherwise the published ENS
+  #     age-group figures (fasting glucose only; interim). Population: INE
+  #     (INE_POPULATION_FILE), optionally times the FONASA share.
+  # -------------------------------------------------------------------------
+
+  tar_target(rem_p4_manifest_effcov, {
+    if (!nzchar(rem_dir)) stop("Set REM_DIR to the SERIES REM folder (see RUNNING.md)", call. = FALSE)
+    rem_p4_files(rem_dir, effcov_years)
+  }),
+  tar_target(rem_p4_paths_effcov, rem_p4_manifest_effcov$full_path, format = "file"),
+  tar_target(p4_region_cascade, {
+    force(rem_p4_paths_effcov)
+    est <- harmonise_comuna(select_cut(build_p4_establishments(rem_p4_manifest_effcov)), dpa2018)
+    make_p4_region_cascade(est)
+  }),
+
+  tar_target(ens_published_file, "data/ens_published_prevalence.csv", format = "file"),
+  tar_target(ens_prevalence, {
+    use_micro <- all(nzchar(ens_files))
+    if (!use_micro) {
+      message("[effcov] ENS microdata not set: using published age-group prevalence (fasting glucose only)")
+      read_ens_published(ens_published_file)
+    } else {
+      do.call(rbind, lapply(names(ens_files), function(w) {
+        vars <- ens_variable_map[[w]]
+        if (anyNA(unlist(vars))) stop("Fill ens_variable_map[['", w, "']] from the ENS codebook", call. = FALSE)
+        f <- ens_files[[w]]
+        d <- switch(tolower(tools::file_ext(f)),
+                    sav = haven::read_sav(f), dta = haven::read_dta(f),
+                    csv = utils::read.csv(f), rds = readRDS(f),
+                    stop("Unsupported ENS file type: ", f, call. = FALSE))
+        estimate_ens_prevalence(as.data.frame(haven::zap_labels(d)), vars, as.integer(w))
+      }))
+    }
+  }),
+  tar_target(ens_definitions, unique(ens_prevalence$definition)),
+  tar_target(prevalence_by_year,
+             interpolate_prevalence(ens_prevalence, effcov_years, ens_definitions) |>
+               transform(definition = ens_definitions),
+             pattern = map(ens_definitions)),
+
+  tar_target(ine_population, {
+    if (!nzchar(ine_file)) stop("Set INE_POPULATION_FILE (RUNNING.md section 7)", call. = FALSE)
+    read_ine_population(ine_file, dpa2018, effcov_years[effcov_years >= first_year_age_bands])
+  }),
+  tar_target(fonasa_population, {
+    if (!nzchar(fonasa_file)) return(NULL)
+    apply_fonasa_share(ine_population, utils::read.csv(fonasa_file, colClasses = c(id_region = "character")))
+  }),
+
+  # One row per region (and Chile) x year x prevalence scenario x
+  # definition x population source (INE total; FONASA when given).
+  tar_target(effective_coverage, {
+    pops <- list(ine_total = ine_population, fonasa = fonasa_population)
+    pops <- pops[!vapply(pops, is.null, logical(1))]
+    do.call(rbind, lapply(split(prevalence_by_year, prevalence_by_year$definition), function(p) {
+      do.call(rbind, lapply(names(pops), function(nm) {
+        transform(make_effective_coverage(p4_region_cascade, p, pops[[nm]], nm), definition = p$definition[1])
+      }))
+    }))
+  }),
+  tar_target(effective_coverage_file, {
+    path <- "outputs/effective_coverage/effective_coverage_region_year.csv"
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    utils::write.csv(effective_coverage, path, row.names = FALSE)
+    path
+  }, format = "file"),
+  tar_target(p4_region_totals_file, {
+    path <- "outputs/effective_coverage/p4_region_totals.csv"
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    utils::write.csv(p4_region_cascade$totals, path, row.names = FALSE)
+    path
+  }, format = "file"),
 
   tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),
   tar_target(
