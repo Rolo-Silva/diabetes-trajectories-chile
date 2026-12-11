@@ -110,6 +110,23 @@ With `LCMM_IMPORT_DIR` set, `lcmm_fit` and `resampling_fit` read the exported fi
 
 Figures, enrichment, cross-classification, multinomial and three-step targets read the `4class_cubic_nre_*` models and fixed class labels (for example "Increasing"). After the refit the class order can change: relabel and rerun those targets. They take seconds and refit nothing.
 
+## 7. Effective coverage of type 2 diabetes (national and regional; Mac only)
+
+Code: `R/13_effective_coverage.R`, targets in section 19 of `_targets.R`. Run on the Mac:
+`targets::tar_make(names = c(effective_coverage_file, p4_region_totals_file, ens_effcov_files))`. Needs `SERIES REM/P/2011` to `P/2025` and packages `survey`, `haven`.
+
+| Input | Local copy (December 2026) | Setting |
+|---|---|---|
+| ENS 2016-17 microdata (.sav) | `erec-chile/data-raw/prepared/ENS2016-2017.sav` (codebook and manual in `ARVO 2027 - Chile/Encuesta Nacional de Salud, Chile ENS2016-2017.zip`) | `ENS_2016_FILE` |
+| INE estimates and projections base 2017, comuna x sex x five-year group, 2002-2035 | `ARVO 2027 - Chile/data/raw/ine/estimaciones-y-proyecciones-2002-2035-comuna-y-area-urbana-y-rural*.xlsx` | `INE_POPULATION_FILE` |
+| INE estimates and projections base 2024, national, single age (optional) | `ARVO 2027 - Chile/data/raw/ine/estimaciones-y-proyecciones-de-poblacion-1992-2070_base-2024_base-de-datos.xlsx` | `INE_2024_FILE` |
+| FONASA beneficiaries by region, sex and age group, by year (optional; not held) | FONASA open data | `FONASA_FILE`: csv with year, id_region ("01".."16"), sex (men/women), age_lower, age_upper, beneficiaries |
+| ENS 2009-10 microdata (not held) | epi.minsal.cl | not wired yet; until then the 2010 wave is bridged (`bridge_ens_2010`) |
+
+ENS weights: `Fexp_F1F2EX1p_Corr` (questionnaire F1 crossed with laboratory Ex1), design `Conglomerado`/`Estrato`, as the database manual prescribes. The official 12.3% is not glucose-only: the microdata give 5.5% (ages 15+) for glucose >= 126 alone and 11.9% (12.7% counting diagnosis only in pregnancy) for glucose >= 126 or self-reported diagnosis.
+
+Outputs in `outputs/effective_coverage/`: `effective_coverage_region_year.csv` (need, in care, controlled, care coverage, effective coverage, control among those in care; region and Chile x year x scenario x definition x population source), `p4_region_totals.csv` (REM numerators, all ages), `ens_prevalence.csv`, `ens_cascade_2017.csv` (ENS cascade: aware, medicated, HbA1c measured, HbA1c < 7%; all and by FONASA/ISAPRE).
+
 ## What changed in the data (December 2026 audit)
 
 - Yearly files come from the verified `SERIES REM` copy. The 2016, 2019 and 2021 files used before were older DEIS releases.
