@@ -113,19 +113,19 @@ Figures, enrichment, cross-classification, multinomial and three-step targets re
 ## 7. Effective coverage of type 2 diabetes (national and regional; Mac only)
 
 Code: `R/13_effective_coverage.R`, targets in section 19 of `_targets.R`. Run on the Mac:
-`targets::tar_make(names = c(effective_coverage_file, p4_region_totals_file))`. Needs `SERIES REM/P/2011` to `P/2025`.
+`targets::tar_make(names = c(effective_coverage_file, p4_region_totals_file, ens_effcov_files))`. Needs `SERIES REM/P/2011` to `P/2025` and packages `survey`, `haven`.
 
-Hand downloads (the cloud session cannot reach these sites):
-
-| Input | Source | Setting |
+| Input | Local copy (December 2026) | Setting |
 |---|---|---|
-| INE population estimates and projections by comuna, sex and single age (base 2017) | ine.gob.cl, Estadísticas > Demografía > Proyecciones de población | `INE_POPULATION_FILE` (xlsx with columns Comuna, Sexo, Edad, Poblacion <year>) |
-| ENS 2009-10 and ENS 2016-17 microdata, with the laboratory module and codebook | epi.minsal.cl, Bases de datos | `ENS_2009_FILE`, `ENS_2016_FILE` (sav, dta, csv or rds); then fill `ens_variable_map` in `_targets.R` from each codebook |
-| FONASA beneficiaries by region, sex and age group (optional) | FONASA open data | `FONASA_FILE`: csv with year, id_region ("01".."16"), sex (men/women), age_lower, age_upper, beneficiaries |
+| ENS 2016-17 microdata (.sav) | `erec-chile/data-raw/prepared/ENS2016-2017.sav` (codebook and manual in `ARVO 2027 - Chile/Encuesta Nacional de Salud, Chile ENS2016-2017.zip`) | `ENS_2016_FILE` |
+| INE estimates and projections base 2017, comuna x sex x five-year group, 2002-2035 | `ARVO 2027 - Chile/data/raw/ine/estimaciones-y-proyecciones-2002-2035-comuna-y-area-urbana-y-rural*.xlsx` | `INE_POPULATION_FILE` |
+| INE estimates and projections base 2024, national, single age (optional) | `ARVO 2027 - Chile/data/raw/ine/estimaciones-y-proyecciones-de-poblacion-1992-2070_base-2024_base-de-datos.xlsx` | `INE_2024_FILE` |
+| FONASA beneficiaries by region, sex and age group, by year (optional; not held) | FONASA open data | `FONASA_FILE`: csv with year, id_region ("01".."16"), sex (men/women), age_lower, age_upper, beneficiaries |
+| ENS 2009-10 microdata (not held) | epi.minsal.cl | not wired yet; until then the 2010 wave is bridged (`bridge_ens_2010`) |
 
-Without the ENS microdata the pipeline uses `data/ens_published_prevalence.csv` (official age-group figures, fasting glucose >= 126 only, both sexes). That definition leaves out treated people with fasting glucose below 126, so need is underestimated and coverage overestimated; treat those results as interim.
+ENS weights: `Fexp_F1F2EX1p_Corr` (questionnaire F1 crossed with laboratory Ex1), design `Conglomerado`/`Estrato`, as the database manual prescribes. The official 12.3% is not glucose-only: the microdata give 5.5% (ages 15+) for glucose >= 126 alone and 11.9% (12.7% counting diagnosis only in pregnancy) for glucose >= 126 or self-reported diagnosis.
 
-Outputs: `outputs/effective_coverage/effective_coverage_region_year.csv` (need, in care, controlled, care coverage, effective coverage, control among those in care; by region and Chile, year, prevalence scenario, definition and population source) and `p4_region_totals.csv` (REM numerators, all ages).
+Outputs in `outputs/effective_coverage/`: `effective_coverage_region_year.csv` (need, in care, controlled, care coverage, effective coverage, control among those in care; region and Chile x year x scenario x definition x population source), `p4_region_totals.csv` (REM numerators, all ages), `ens_prevalence.csv`, `ens_cascade_2017.csv` (ENS cascade: aware, medicated, HbA1c measured, HbA1c < 7%; all and by FONASA/ISAPRE).
 
 ## What changed in the data (December 2026 audit)
 

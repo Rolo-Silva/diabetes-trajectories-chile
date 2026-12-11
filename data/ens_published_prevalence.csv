@@ -1,12 +1,12 @@
-# Official ENS age-group prevalence of "sospecha de diabetes" (fasting plasma glucose >= 126 mg/dl only), both sexes.
+# Official ENS age-group prevalence of "sospecha de diabetes", both sexes. The slide text says fasting glucose >= 126 only, but the 2016-17 microdata show the 12.3% includes self-reported diagnosis (see R/13).
 # Source: MINSAL, Departamento de Epidemiologia. Encuesta Nacional de Salud 2016-2017: primeros resultados (Nov 2017), diabetes section, chart by age group (ENS 2009-10 vs 2016-17).
-# Interim input only: replace with estimate_ens_prevalence() on the microdata. 65+ is applied to ages 65-79.
+# Used to bridge the 2010 wave (bridge_ens_2010) and as the "official" sensitivity definition. 65+ is applied to ages 65-79.
 wave_year,age_lower,age_upper,sex,definition,prevalence,source
-2010,15,24,both,fpg_only,0.004,ENS 2016-17 first results (2009-10 column)
-2010,25,44,both,fpg_only,0.038,ENS 2016-17 first results (2009-10 column)
-2010,45,64,both,fpg_only,0.157,ENS 2016-17 first results (2009-10 column)
-2010,65,79,both,fpg_only,0.257,ENS 2016-17 first results (2009-10 column; published band 65+)
-2017,15,24,both,fpg_only,0.018,ENS 2016-17 first results
-2017,25,44,both,fpg_only,0.063,ENS 2016-17 first results
-2017,45,64,both,fpg_only,0.183,ENS 2016-17 first results
-2017,65,79,both,fpg_only,0.306,ENS 2016-17 first results (published band 65+)
+2010,15,24,both,official,0.004,ENS 2016-17 first results (2009-10 column)
+2010,25,44,both,official,0.038,ENS 2016-17 first results (2009-10 column)
+2010,45,64,both,official,0.157,ENS 2016-17 first results (2009-10 column)
+2010,65,79,both,official,0.257,ENS 2016-17 first results (2009-10 column; published band 65+)
+2017,15,24,both,official,0.018,ENS 2016-17 first results
+2017,25,44,both,official,0.063,ENS 2016-17 first results
+2017,45,64,both,official,0.183,ENS 2016-17 first results
+2017,65,79,both,official,0.306,ENS 2016-17 first results (published band 65+)
