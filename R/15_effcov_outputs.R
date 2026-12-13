@@ -78,7 +78,8 @@ effcov_fig_national <- function(ec) {
   )
   band <- data.frame(year = p$year, lo = 100 * lo$effective_coverage[match(p$year, lo$year)],
                      hi = 100 * hi$effective_coverage[match(p$year, hi$year)])
-  cols <- stats::setNames(unname(effcov_colours), unique(long$series))
+  long$series <- factor(long$series, levels = unique(long$series))
+  cols <- stats::setNames(unname(effcov_colours), levels(long$series))
   ends <- long[long$year == max(long$year), ]
   ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series)) +
     ggplot2::geom_ribbon(data = band, ggplot2::aes(year, ymin = lo, ymax = hi), inherit.aes = FALSE,
