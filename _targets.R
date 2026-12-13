@@ -38,6 +38,11 @@ tar_option_set(
   seed = 20261209
 )
 
+# Packages for the effective-coverage and primary care performance targets
+# (sections 2, 19, 20). Set per target with tar_option_with() so that these
+# targets run without the chapter 1 modelling packages (lcmm, LCTMtools...).
+effcov_packages <- c("dplyr", "tidyr", "readxl", "stringi", "survey", "haven", "glmmTMB", "splines")
+
 # Source all function files in R/
 tar_source("R")
 
@@ -76,6 +81,7 @@ list(
   # 2. DPA2018 lookup table (in the repository)
   # -------------------------------------------------------------------------
 
+  tar_option_with(list(
   tar_target(dpa2018_file, "DPA2018.xls", format = "file"),
 
   tar_target(dpa2018,
@@ -100,7 +106,8 @@ list(
                ) |>
                dplyr::slice(-dplyr::n()) |>
                as.data.frame()
-  ),
+  )
+  ), packages = effcov_packages),
 
   # -------------------------------------------------------------------------
   # 3. Establishment rows -> cut selection -> comuna harmonisation
@@ -582,6 +589,7 @@ list(
   #     total primary, linear 2010-2017 then flat, ages 15-79.
   # -------------------------------------------------------------------------
 
+  tar_option_with(list(
   tar_target(rem_p4_manifest_effcov, {
     if (!nzchar(rem_dir)) stop("Set REM_DIR to the SERIES REM folder (see RUNNING.md)", call. = FALSE)
     rem_p4_files(rem_dir, effcov_years)
@@ -703,7 +711,8 @@ list(
     utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
     utils::write.csv(joint_trajectories_summary, f[4], row.names = FALSE)
     f
-  }, format = "file"),
+  }, format = "file")
+  ), packages = effcov_packages),
 
   tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),
   tar_target(
