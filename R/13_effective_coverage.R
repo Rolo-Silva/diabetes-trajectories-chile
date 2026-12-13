@@ -21,9 +21,8 @@
 # is also kept.
 #
 # Inputs other than REM (local copies; see RUNNING.md, section 7):
-#   - ENS 2016-17 microdata (.sav, epi.minsal.cl). ENS 2009-10 microdata
-#     when available; until then the 2010 wave is bridged from the published
-#     age-group figures (data/ens_published_prevalence.csv)
+#   - ENS 2016-17 microdata (.sav, epi.minsal.cl); ENS 2009-10 published
+#     report tables by sex and age (data/ens_2010_report.csv; no microdata)
 #   - INE estimates and projections base 2017 by comuna, sex and five-year
 #     age group, 2002-2035 (primary); INE base 2024, national by single age
 #     (sensitivity)
@@ -36,7 +35,7 @@
 #   - read_ens_2017()              ENS 2016-17 microdata, harmonised
 #   - estimate_ens_prevalence()    age-sex prevalence from ENS microdata
 #   - estimate_ens_cascade()       ENS care cascade (aware, treated, HbA1c)
-#   - bridge_ens_2010()            2010 wave from published figures
+#   - read_ens_2010_report()       ENS 2009-10 published sex x age figures
 #   - interpolate_prevalence()     prevalence for each year (scenarios)
 #   - read_ine_population()        INE base 2017, region x year x band
 #   - read_ine_national_2024()     INE base 2024, national x year x band
@@ -148,13 +147,13 @@ read_ens_published <- function(path) {
 #   in people with self-reported diagnosis or capillary glucose >= 100);
 #   di3 (ever told diabetes by a health professional; 1 yes); di4 (women:
 #   only during pregnancy; 1 yes); di7_1 (treatment: medicines, 1);
-#   di7_2 (insulin, 2); as5_1 (health insurance, household roster line 1,
+#   di7_2 (insulin, 2); di7_3 (treatment without medicines, 3); as5_1 (health insurance, household roster line 1,
 #   read as the respondent: 1-5 FONASA, 6 armed forces, 7 ISAPRE, 8 none,
 #   9 other); design Conglomerado, Estrato.
 # Weight: Fexp_F1F2EX1p_Corr, the manual's weight for questionnaire F1
 # crossed with laboratory exam Ex1 (Glucosa, Hemoglobina_A1C).
 read_ens_2017 <- function(path) {
-  vars <- c("Edad", "Sexo", "Glucosa", "aux_Hemoglobina_A1C", "di3", "di4", "di7_1", "di7_2",
+  vars <- c("Edad", "Sexo", "Glucosa", "aux_Hemoglobina_A1C", "di3", "di4", "di7_1", "di7_2", "di7_3",
             "as5_1", "Region", "Conglomerado", "Estrato", "Fexp_F1F2EX1p_Corr")
   d <- haven::read_sav(path, col_select = dplyr::all_of(vars))
   d <- as.data.frame(lapply(d, function(x) as.numeric(haven::zap_labels(x))))
@@ -164,6 +163,7 @@ read_ens_2017 <- function(path) {
     fpg = d$Glucosa, hba1c = d$aux_Hemoglobina_A1C,
     dx = dx,
     medicated = dx & (d$di7_1 %in% 1 | d$di7_2 %in% 2),
+    treated_any = dx & (d$di7_1 %in% 1 | d$di7_2 %in% 2 | d$di7_3 %in% 3),
     insurance = ifelse(d$as5_1 %in% 1:5, "FONASA", ifelse(d$as5_1 %in% 7, "ISAPRE", "Other or none")),
     ens_region = d$Region,
     weight = d$Fexp_F1F2EX1p_Corr, strata = d$Estrato, psu = d$Conglomerado,
@@ -216,13 +216,14 @@ estimate_ens_cascade <- function(ens) {
   des <- stats::update(des,
                        hba1c_measured = as.numeric(!is.na(hba1c)),
                        controlled = as.numeric(!is.na(hba1c) & hba1c < 7),
-                       aware = as.numeric(dx), medicated_n = as.numeric(medicated))
-  f <- ~aware + medicated_n + hba1c_measured + controlled
+                       aware = as.numeric(dx), medicated_n = as.numeric(medicated),
+                       treated_any_n = as.numeric(treated_any))
+  f <- ~aware + medicated_n + treated_any_n + hba1c_measured + controlled
   one <- function(des, group) {
     e <- survey::svymean(f, des)
     m <- survey::svymean(~controlled, subset(des, hba1c_measured == 1))
     data.frame(group = group, n = nrow(des$variables),
-               indicator = c("aware", "medicated", "hba1c_measured", "controlled_all", "controlled_among_measured"),
+               indicator = c("aware", "medicated", "treated_any", "hba1c_measured", "controlled_all", "controlled_among_measured"),
                estimate = c(unname(stats::coef(e)), unname(stats::coef(m))),
                se = c(unname(survey::SE(e)), unname(survey::SE(m))), stringsAsFactors = FALSE)
   }
@@ -233,26 +234,33 @@ estimate_ens_cascade <- function(ens) {
   out
 }
 
-# bridge_ens_2010(): 2010 wave of the microdata definition (fpg_or_dx) when
-# only the published 2009-10 figures exist (official definition, both sexes,
-# by age group): 2010(sex, age) = published 2010(age) x microdata 2017(sex,
-# age) / published 2017(age). Keeps the published age-specific change and
-# the 2017 sex pattern; assumes the sex ratio did not change. No standard
-# errors. Replace with ENS 2009-10 microdata when available. fpg_only has
-# no 2010 value (only flat2017 is then produced for it).
-bridge_ens_2010 <- function(published, prev2017) {
-  pub <- published[published$definition == "official", ]
-  p10 <- pub[pub$wave_year == 2010, c("age_lower", "age_upper", "prevalence")]
-  p17 <- pub[pub$wave_year == 2017, c("age_lower", "prevalence")]
-  names(p17)[2] <- "pub17"
-  m <- prev2017[prev2017$definition == "fpg_or_dx", c("sex", "age_lower", "prevalence")]
-  names(m)[3] <- "micro17"
-  b <- merge(merge(m, p17, by = "age_lower"), p10, by = "age_lower")
-  data.frame(wave_year = 2010, sex = b$sex, age_lower = b$age_lower, age_upper = b$age_upper,
-             definition = "fpg_or_dx", prevalence = pmin(b$prevalence * b$micro17 / b$pub17, 1),
-             se = NA_real_, n = NA_real_,
-             source = "ENS 2009-10 published x (2017 microdata / 2017 published), bridged",
-             stringsAsFactors = FALSE)
+# read_ens_2010_report(): ENS 2009-10 published prevalence by sex and age
+# group (Tabla V.2.4.6), same definition as fpg_or_dx (glucose >= 126 or
+# self-reported diagnosis outside pregnancy), and the published cascade
+# (Tabla V.2.4.10). No microdata exist locally; standard errors are
+# approximated from the published 95% CI as (upper - lower) / 3.92.
+read_ens_2010_report <- function(path) {
+  x <- utils::read.csv(path, stringsAsFactors = FALSE, comment.char = "#")
+  x[c("estimate", "lower", "upper")] <- x[c("estimate", "lower", "upper")] / 100
+  p <- x[x$table == "prevalence" & x$sex != "both", ]
+  list(
+    prevalence = data.frame(wave_year = 2010, sex = p$sex, age_lower = p$age_lower, age_upper = p$age_upper,
+                            definition = "fpg_or_dx", prevalence = p$estimate, se = (p$upper - p$lower) / 3.92,
+                            n = p$n, source = "ENS 2009-10 report, Tabla V.2.4.6", stringsAsFactors = FALSE),
+    cascade = x[x$table == "cascade" | x$sex == "both", ]
+  )
+}
+
+
+# ens_ci_factors(): crude 15-79 (2017 microdata) and 15+ (2010 report) 95%
+# CI bounds relative to the crude estimate, for the ci_low/ci_high scenarios.
+ens_ci_factors <- function(prev2017, report2010) {
+  cr <- attr(prev2017, "crude")[, "fpg_or_dx"]
+  t10 <- report2010$cascade
+  t10 <- t10[t10$table == "prevalence" & t10$sex == "both", ]
+  data.frame(wave_year = c(2010, 2017),
+             low  = c(t10$lower / t10$estimate, 1 - 1.96 * cr[["se"]] / cr[["prevalence"]]),
+             high = c(t10$upper / t10$estimate, 1 + 1.96 * cr[["se"]] / cr[["prevalence"]]))
 }
 
 
@@ -264,12 +272,15 @@ bridge_ens_2010 <- function(published, prev2017) {
 #   flat2010   2010 value for every year
 #   extrap     linear between 2010 and 2017, extrapolated after 2017
 #              with the same slope (bounded to [0, 1])
-#   ci_low / ci_high  linear, with each wave at its 95% CI bound (only
-#              when every row has a standard error)
+#   ci_low / ci_high  linear, with every cell of a wave scaled by the ratio
+#              of that wave's crude 95% CI bound to its crude estimate
+#              (`ci_factors`: wave_year, low, high). Scaling the crude CI,
+#              not putting each cell at its own bound, avoids treating the
+#              cells as perfectly correlated.
 # With no 2010 row for a definition, only flat2017 is returned.
 # -------------------------------------------------------------------------
 
-interpolate_prevalence <- function(prev, years, definition, w1 = 2010, w2 = 2017) {
+interpolate_prevalence <- function(prev, years, definition, ci_factors = NULL, w1 = 2010, w2 = 2017) {
   p <- prev[prev$definition == definition, ]
   if (!nrow(p)) stop("No prevalence rows for definition ", definition, call. = FALSE)
   if (any(p$sex == "both")) {
@@ -286,18 +297,19 @@ interpolate_prevalence <- function(prev, years, definition, w1 = 2010, w2 = 2017
                  stringsAsFactors = FALSE)
     })))
   }
-  scen <- c("linear", "flat2017", "flat2010", "extrap",
-            if (all(!is.na(p$se))) c("ci_low", "ci_high"))
+  scen <- c("linear", "flat2017", "flat2010", "extrap", if (!is.null(ci_factors)) c("ci_low", "ci_high"))
   out <- list()
   for (i in seq_len(nrow(key))) {
     k <- p[p$sex == key$sex[i] & p$age_lower == key$age_lower[i], ]
     a <- k$prevalence[k$wave_year == w1]; b <- k$prevalence[k$wave_year == w2]
-    sa <- k$se[k$wave_year == w1]; sb <- k$se[k$wave_year == w2]
     if (length(a) != 1 || length(b) != 1) stop("Need one value per wave for ", key$sex[i], " ", key$age_lower[i], call. = FALSE)
     for (s in scen) {
       va <- a; vb <- b
-      if (s == "ci_low")  { va <- a - 1.96 * sa; vb <- b - 1.96 * sb }
-      if (s == "ci_high") { va <- a + 1.96 * sa; vb <- b + 1.96 * sb }
+      if (s %in% c("ci_low", "ci_high")) {
+        col <- if (s == "ci_low") "low" else "high"
+        va <- a * ci_factors[[col]][ci_factors$wave_year == w1]
+        vb <- b * ci_factors[[col]][ci_factors$wave_year == w2]
+      }
       t <- (years - w1) / (w2 - w1)
       v <- switch(s,
         linear = , ci_low = , ci_high = va + (vb - va) * pmin(pmax(t, 0), 1),

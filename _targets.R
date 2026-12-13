@@ -574,8 +574,8 @@ list(
   # -------------------------------------------------------------------------
   # 19. Effective coverage of type 2 diabetes care, national and regional
   #     (R/13; context for chapter 1, not a comuna analysis). REM 2011-2025.
-  #     Prevalence: ENS 2016-17 microdata (ENS_2016_FILE); 2010 wave bridged
-  #     from the published 2009-10 figures (no 2009-10 microdata yet).
+  #     Prevalence: ENS 2016-17 microdata (ENS_2016_FILE); 2010 wave from
+  #     the ENS 2009-10 report by sex and age (no 2009-10 microdata exist).
   #     Population: INE base 2017 by region (INE_POPULATION_FILE, primary),
   #     INE base 2024 national (INE_2024_FILE), optional FONASA share.
   #     Decisions approved by Rolando 2026-12-11: fpg_or_dx primary, INE
@@ -595,6 +595,8 @@ list(
 
   tar_target(ens_published_file, "data/ens_published_prevalence.csv", format = "file"),
   tar_target(ens_published, read_ens_published(ens_published_file)),
+  tar_target(ens_2010_report_file, "data/ens_2010_report.csv", format = "file"),
+  tar_target(ens_2010_report, read_ens_2010_report(ens_2010_report_file)),
   tar_target(ens_2016_path, {
     if (!nzchar(ens_2016_file)) stop("Set ENS_2016_FILE (RUNNING.md section 7)", call. = FALSE)
     ens_2016_file
@@ -602,15 +604,18 @@ list(
   tar_target(ens_2016, read_ens_2017(ens_2016_path)),
   tar_target(ens_prevalence_2017, estimate_ens_prevalence(ens_2016, 2017)),
   tar_target(ens_cascade_2017, estimate_ens_cascade(ens_2016)),
-  # Waves by definition: fpg_or_dx = 2017 microdata + bridged 2010 (primary);
-  # fpg_only = 2017 microdata only (flat); official = published both waves.
+  # Waves by definition: fpg_or_dx = 2017 microdata + 2010 report by sex x
+  # age (primary); fpg_only = 2017 microdata only (flat); official = 2016-17
+  # first-results figures, both waves, both sexes.
   tar_target(ens_prevalence,
              rbind(ens_prevalence_2017,
-                   bridge_ens_2010(ens_published, ens_prevalence_2017),
+                   ens_2010_report$prevalence,
                    transform(ens_published, se = NA_real_, n = NA_real_)[names(ens_prevalence_2017)])),
   tar_target(ens_definitions, c("fpg_or_dx", "fpg_only", "official")),
+  tar_target(ens_ci, ens_ci_factors(ens_prevalence_2017, ens_2010_report)),
   tar_target(prevalence_by_year,
-             interpolate_prevalence(ens_prevalence, effcov_years, ens_definitions),
+             interpolate_prevalence(ens_prevalence, effcov_years, ens_definitions,
+                                    ci_factors = if (ens_definitions == "fpg_or_dx") ens_ci),
              pattern = map(ens_definitions)),
 
   tar_target(ine_population, {
@@ -655,6 +660,45 @@ list(
     dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
     utils::write.csv(p4_region_cascade$totals, path, row.names = FALSE)
     path
+  }, format = "file"),
+
+  # -------------------------------------------------------------------------
+  # 20. Primary care performance by comuna and contribution to effective
+  #     coverage (R/14). Ages 15-79, 2014-2025. Need is indirect (national
+  #     ENS sex x age prevalence x INE base 2017 comuna population).
+  #     Design pending Rolando's decisions (docs/phc_performance_plan.md).
+  # -------------------------------------------------------------------------
+
+  tar_target(comuna_cascade, {
+    force(rem_p4_paths_effcov)
+    make_comuna_cascade(harmonise_comuna(select_cut(build_p4_establishments(rem_p4_manifest_effcov)), dpa2018))
+  }),
+  tar_target(ine_comuna_population, {
+    if (!nzchar(ine_file)) stop("Set INE_POPULATION_FILE (RUNNING.md section 7)", call. = FALSE)
+    read_ine_comuna_population(ine_file, dpa2018, effcov_years[effcov_years >= first_year_age_bands])
+  }),
+  tar_target(comuna_performance,
+             make_comuna_performance(comuna_cascade,
+                                     prevalence_by_year[prevalence_by_year$year >= first_year_age_bands, ],
+                                     ine_comuna_population)),
+  tar_target(effective_change_2014_2025, decompose_effective_change(comuna_performance, 2014, 2025)),
+  tar_target(effective_change_2014_2019, decompose_effective_change(comuna_performance, 2014, 2019)),
+  tar_target(joint_trajectories, fit_joint_trajectories(comuna_performance)),
+  tar_target(joint_trajectories_flat2017, fit_joint_trajectories(comuna_performance, scenario = "flat2017")),
+  tar_target(phc_performance_files, {
+    dir.create("outputs/phc_performance", recursive = TRUE, showWarnings = FALSE)
+    f <- c("outputs/phc_performance/comuna_performance.csv",
+           "outputs/phc_performance/effective_change_2014_2025_comuna.csv",
+           "outputs/phc_performance/effective_change_national.csv",
+           "outputs/phc_performance/joint_trajectories_variance.csv")
+    utils::write.csv(comuna_performance, f[1], row.names = FALSE)
+    utils::write.csv(effective_change_2014_2025$comuna, f[2], row.names = FALSE)
+    utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
+    utils::write.csv(data.frame(model = c("linear", "flat2017"),
+                                rbind(joint_trajectories$slope_variance_share, joint_trajectories_flat2017$slope_variance_share),
+                                slope_correlation = c(joint_trajectories$slope_correlation, joint_trajectories_flat2017$slope_correlation)),
+                     f[4], row.names = FALSE)
+    f
   }, format = "file"),
 
   tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),

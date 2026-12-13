@@ -121,7 +121,7 @@ Code: `R/13_effective_coverage.R`, targets in section 19 of `_targets.R`. Run on
 | INE estimates and projections base 2017, comuna x sex x five-year group, 2002-2035 | `ARVO 2027 - Chile/data/raw/ine/estimaciones-y-proyecciones-2002-2035-comuna-y-area-urbana-y-rural*.xlsx` | `INE_POPULATION_FILE` |
 | INE estimates and projections base 2024, national, single age (optional) | `ARVO 2027 - Chile/data/raw/ine/estimaciones-y-proyecciones-de-poblacion-1992-2070_base-2024_base-de-datos.xlsx` | `INE_2024_FILE` |
 | FONASA beneficiaries by region, sex and age group, by year (optional; not held) | FONASA open data | `FONASA_FILE`: csv with year, id_region ("01".."16"), sex (men/women), age_lower, age_upper, beneficiaries |
-| ENS 2009-10 microdata (not held) | epi.minsal.cl | not wired yet; until then the 2010 wave is bridged (`bridge_ens_2010`) |
+| ENS 2009-10 report tables (no microdata) | `data/ens_2010_report.csv`, transcribed from `data/sources/ens_2009_2010_report_part1.txt` (Tablas V.2.4.6 and V.2.4.10) | in the repository |
 
 ENS weights: `Fexp_F1F2EX1p_Corr` (questionnaire F1 crossed with laboratory Ex1), design `Conglomerado`/`Estrato`, as the database manual prescribes. The official 12.3% is not glucose-only: the microdata give 5.5% (ages 15+) for glucose >= 126 alone and 11.9% (12.7% counting diagnosis only in pregnancy) for glucose >= 126 or self-reported diagnosis.
 
