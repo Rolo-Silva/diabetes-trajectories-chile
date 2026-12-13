@@ -84,7 +84,7 @@ make_comuna_performance <- function(comuna_cascade, prevalence_years, comuna_pop
 # sum need, decomposed the same way on the aggregated C and Q.
 decompose_effective_change <- function(perf, y0, y1) {
   p <- perf[perf$year %in% c(y0, y1) & perf$controlled > 0, ]
-  key <- c("id_comuna", "comuna", "servicio_salud", "scenario", "definition")
+  key <- c("id_comuna", "comuna", "id_servicio", "scenario", "definition")
   a <- p[p$year == y0, c(key, "care_coverage", "control", "effective", "need")]
   b <- p[p$year == y1, c(key, "care_coverage", "control", "effective", "need")]
   d <- merge(a, b, by = key, suffixes = c("_0", "_1"))
@@ -106,9 +106,24 @@ decompose_effective_change <- function(perf, y0, y1) {
 
 # Servicio-level counts with the same columns (id_comuna holds the Servicio
 # name, so the model code is shared).
+# Keyed on the Servicio code (id_servicio), never the name: name spellings
+# differ between lookups (e.g. "Viña Del Mar Quillota" / "Viña del Mar
+# Quillota") and would split one Servicio in two. Chile has 29 Servicios.
+n_servicios <- 29L
+
+check_servicios <- function(p) {
+  n <- length(unique(p$id_servicio))
+  names_per_code <- tapply(p$servicio_salud, p$id_servicio, function(x) length(unique(x)))
+  if (n != n_servicios) stop("Expected ", n_servicios, " Servicios de Salud, found ", n, call. = FALSE)
+  if (any(names_per_code > 1)) message("[phc] Servicio codes with more than one name spelling: ",
+                                       paste(names(names_per_code)[names_per_code > 1], collapse = ", "))
+  invisible(TRUE)
+}
+
 aggregate_to_servicio <- function(p) {
-  a <- stats::aggregate(cbind(in_care, controlled, need) ~ year + servicio_salud + scenario + definition, data = p, FUN = sum)
-  a$id_comuna <- a$servicio_salud
+  check_servicios(p)
+  a <- stats::aggregate(cbind(in_care, controlled, need) ~ year + id_servicio + scenario + definition, data = p, FUN = sum)
+  a$id_comuna <- a$id_servicio
   a$care_coverage <- a$in_care / a$need; a$control <- a$controlled / a$in_care; a$effective <- a$controlled / a$need
   a
 }
@@ -165,10 +180,11 @@ fit_joint_trajectories <- function(perf, df = 3, scenario = "linear", definition
   if (level == "servicio") p <- aggregate_to_servicio(p)
   p <- p[p$controlled > 0, ]
   p$t <- (p$year - 2014) / 10
+  if (level == "comuna") check_servicios(p) else p$id_servicio <- p$id_comuna
   stack <- rbind(
-    data.frame(p[c("id_comuna", "servicio_salud", "year", "t")], outcome = "care",
+    data.frame(p[c("id_comuna", "id_servicio", "year", "t")], outcome = "care",
                y = p$in_care, offset = log(p$need)),
-    data.frame(p[c("id_comuna", "servicio_salud", "year", "t")], outcome = "control",
+    data.frame(p[c("id_comuna", "id_servicio", "year", "t")], outcome = "control",
                y = p$controlled, offset = log(p$in_care))
   )
   stack$outcome <- factor(stack$outcome, levels = c("care", "control"))
@@ -176,8 +192,8 @@ fit_joint_trajectories <- function(perf, df = 3, scenario = "linear", definition
   stack$care <- as.integer(stack$outcome == "care"); stack$ctrl <- 1L - stack$care
   stack$tc <- stack$t * stack$care; stack$tq <- stack$t * stack$ctrl
   f <- y ~ 0 + outcome + outcome:splines::ns(t, df = df) + outcome:covid + offset(offset) +
-    (0 + care + ctrl + tc + tq | id_comuna) + (0 + care + ctrl | servicio_salud)
-  if (level == "servicio") f <- stats::update(f, . ~ . - (0 + care + ctrl | servicio_salud))
+    (0 + care + ctrl + tc + tq | id_comuna) + (0 + care + ctrl | id_servicio)
+  if (level == "servicio") f <- stats::update(f, . ~ . - (0 + care + ctrl | id_servicio))
   fit <- glmmTMB::glmmTMB(f, data = stack, family = glmmTMB::nbinom2(), dispformula = ~outcome)
   vc <- glmmTMB::VarCorr(fit)$cond$id_comuna
   slope_var <- c(care = vc["tc", "tc"], control = vc["tq", "tq"], cov2 = 2 * vc["tc", "tq"])

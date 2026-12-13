@@ -19,7 +19,7 @@ Chapter 1 models trajectories of control among people in care (EGCC) and fundus 
 4. Sensitivity: prevalence scenarios (flat2017, flat2010, extrap, CI bounds), fpg_only, comunas with C > 1 excluded, Servicio level.
 
 ## Specifications (joint_trajectory_specs())
-primary (comuna, linear, fpg_or_dx); flat2017; flat2010; extrap; ci_low; ci_high; fpg_only (flat2017); exclude_over_need (comunas with any C > 1 dropped); servicio (Servicio-level counts, no Servicio random effect). Prototype 2026-12-13: all converged; comuna shares of E-slope variance 0.67-0.70 (C) and 0.33-0.34 (Q) across all comuna specifications. Servicio level (30 units): C and Q slopes negatively correlated (-0.38), so the comuna partition does not carry over to aggregates; the 4 x 4 covariance with 30 units is fragile.
+primary (comuna, linear, fpg_or_dx); flat2017; flat2010; extrap; ci_low; ci_high; fpg_only (flat2017); exclude_over_need (comunas with any C > 1 dropped); servicio (Servicio-level counts, no Servicio random effect). Prototype 2026-12-13: all converged; comuna shares of E-slope variance 0.67-0.70 (C) and 0.33-0.34 (Q) across all comuna specifications. Servicio level (29 Servicios, keyed on id_servicio; Mac run): share C 1.09, Q 0.27, slope correlation -0.33, so the comuna partition does not carry over to aggregates; the 4 x 4 covariance with 29 units is fragile.
 
 ## Caveat
 Baseline-slope correlations (control -0.61) include regression to the mean from noisy small-comuna baselines; do not report them as substantive findings without a reliability check.
