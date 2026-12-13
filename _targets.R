@@ -41,7 +41,7 @@ tar_option_set(
 # Packages for the effective-coverage and primary care performance targets
 # (sections 2, 19, 20). Set per target with tar_option_with() so that these
 # targets run without the chapter 1 modelling packages (lcmm, LCTMtools...).
-effcov_packages <- c("dplyr", "tidyr", "readxl", "stringi", "survey", "haven", "glmmTMB", "splines")
+effcov_packages <- c("dplyr", "tidyr", "readxl", "stringi", "survey", "haven", "glmmTMB", "splines", "ggplot2")
 
 # Source all function files in R/
 tar_source("R")
@@ -711,7 +711,17 @@ list(
     utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
     utils::write.csv(joint_trajectories_summary, f[4], row.names = FALSE)
     f
-  }, format = "file")
+  }, format = "file"),
+
+  # Tables 1-3 and Figures 1-3 (R/15) in outputs/effcov_paper/
+  tar_target(effcov_paper_files,
+             effcov_write_outputs(
+               ec = effective_coverage,
+               change_list = list(effective_change_2014_2019, effective_change_2014_2025),
+               joint_summary = joint_trajectories_summary,
+               joint_primary = Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]]
+             ),
+             format = "file")
   ), packages = effcov_packages),
 
   tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),

@@ -1,0 +1,147 @@
+# R/15_effcov_outputs.R
+# -------------------------------------------------------------------------
+# Tables and figures for effective coverage of type 2 diabetes care and the
+# primary care performance analysis (R/13, R/14). Primary specification:
+# fpg_or_dx, linear prevalence, INE base 2017, ages 15-79.
+#
+#   effcov_table_national()   Table 1: national cascade by year
+#   effcov_table_change()     Table 2: log decomposition of the change in E
+#   effcov_table_joint()      Table 3: joint model, all specifications
+#   effcov_fig_national()     Figure 1: C, Q and E, Chile 2014-2025
+#   effcov_fig_regions()      Figure 2: E by region, 2017 and 2025
+#   effcov_fig_slopes()       Figure 3: comuna slopes of C and Q
+#   effcov_write_outputs()    writes everything to outputs/effcov_paper/
+# Colours: categorical slots 1-3 of the project palette (blue, orange,
+# aqua); text inks #191919 / #666666.
+# -------------------------------------------------------------------------
+
+effcov_colours <- c(blue = "#257de0", orange = "#f47230", aqua = "#00b894")
+effcov_ink <- c(primary = "#191919", secondary = "#666666", grid = "#e6e6e6")
+
+effcov_theme <- function() {
+  ggplot2::theme_minimal(base_size = 10) +
+    ggplot2::theme(
+      text = ggplot2::element_text(colour = effcov_ink[["primary"]]),
+      axis.text = ggplot2::element_text(colour = effcov_ink[["secondary"]]),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major = ggplot2::element_line(colour = effcov_ink[["grid"]], linewidth = 0.3),
+      plot.caption = ggplot2::element_text(colour = effcov_ink[["secondary"]], hjust = 0, size = 8),
+      plot.caption.position = "plot",
+      legend.position = "top", legend.title = ggplot2::element_blank()
+    )
+}
+
+primary_rows <- function(ec, scenario = "linear") {
+  ec[ec$definition == "fpg_or_dx" & ec$scenario == scenario & ec$population_source == "ine_base2017", ]
+}
+
+effcov_table_national <- function(ec) {
+  p <- primary_rows(ec); lo <- primary_rows(ec, "ci_low"); hi <- primary_rows(ec, "ci_high")
+  p <- p[p$id_region == "00", ]
+  lo <- lo[lo$id_region == "00", ]; hi <- hi[hi$id_region == "00", ]
+  data.frame(
+    year = p$year,
+    need = round(p$need),
+    in_care = p$in_care,
+    controlled = p$controlled,
+    care_coverage_pct = round(100 * p$care_coverage, 1),
+    control_in_care_pct = round(100 * p$control_in_care, 1),
+    effective_coverage_pct = round(100 * p$effective_coverage, 1),
+    # ci_high prevalence gives the lower coverage bound and vice versa
+    effective_coverage_low_pct = round(100 * hi$effective_coverage[match(p$year, hi$year)], 1),
+    effective_coverage_high_pct = round(100 * lo$effective_coverage[match(p$year, lo$year)], 1)
+  )
+}
+
+effcov_table_change <- function(change_list) {
+  x <- do.call(rbind, lapply(change_list, function(d) d$national))
+  x <- x[x$definition == "fpg_or_dx" & x$scenario %in% c("linear", "flat2017", "flat2010", "extrap"), ]
+  data.frame(period = paste(x$year0, x$year1, sep = "-"), scenario = x$scenario,
+             E0_pct = round(100 * x$E0, 1), E1_pct = round(100 * x$E1, 1),
+             dlog_E = round(x$dlog_effective, 3), dlog_C = round(x$dlog_care, 3), dlog_Q = round(x$dlog_control, 3))
+}
+
+effcov_table_joint <- function(summary) {
+  data.frame(summary[c("spec", "level", "units", "converged")],
+             share_care = round(summary$share_care, 2), share_control = round(summary$share_control, 2),
+             share_cov = round(summary$share_cov, 2), slope_cor = round(summary$slope_correlation, 2))
+}
+
+effcov_fig_national <- function(ec) {
+  p <- primary_rows(ec); p <- p[p$id_region == "00", ]
+  lo <- primary_rows(ec, "ci_high"); lo <- lo[lo$id_region == "00", ]
+  hi <- primary_rows(ec, "ci_low"); hi <- hi[hi$id_region == "00", ]
+  long <- rbind(
+    data.frame(year = p$year, value = 100 * p$care_coverage, series = "Care coverage (in care / need)"),
+    data.frame(year = p$year, value = 100 * p$control_in_care, series = "Control among those in care"),
+    data.frame(year = p$year, value = 100 * p$effective_coverage, series = "Effective coverage (controlled / need)")
+  )
+  band <- data.frame(year = p$year, lo = 100 * lo$effective_coverage[match(p$year, lo$year)],
+                     hi = 100 * hi$effective_coverage[match(p$year, hi$year)])
+  cols <- stats::setNames(unname(effcov_colours), unique(long$series))
+  ends <- long[long$year == max(long$year), ]
+  ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series)) +
+    ggplot2::geom_ribbon(data = band, ggplot2::aes(year, ymin = lo, ymax = hi), inherit.aes = FALSE,
+                         fill = effcov_colours[["aqua"]], alpha = 0.15) +
+    ggplot2::geom_line(linewidth = 0.7) +
+    ggplot2::geom_point(size = 1.6) +
+    ggplot2::geom_text(data = ends, ggplot2::aes(label = sprintf("%.1f%%", value)), hjust = -0.25, size = 3,
+                       colour = effcov_ink[["primary"]]) +
+    ggplot2::scale_colour_manual(values = cols) +
+    ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 1), expand = ggplot2::expansion(add = c(0.3, 1.2))) +
+    ggplot2::scale_y_continuous(limits = c(0, 60), labels = function(x) paste0(x, "%")) +
+    ggplot2::labs(x = NULL, y = NULL,
+                  caption = paste("Ages 15-79, public primary care programme (REM P4, December). Need: ENS prevalence",
+                                  "(glucose >= 126 or diagnosis), linear 2010-2017, x INE base 2017 population.",
+                                  "Band: prevalence 95% CI.", sep = "\n")) +
+    effcov_theme() + ggplot2::guides(colour = ggplot2::guide_legend(nrow = 3))
+}
+
+effcov_fig_regions <- function(ec) {
+  p <- primary_rows(ec); p <- p[p$id_region != "00" & p$year %in% c(2017, 2025), ]
+  p$region <- sub("^(Del |De )", "", p$region)
+  ord <- p$region[p$year == 2025][order(p$effective_coverage[p$year == 2025])]
+  p$region <- factor(p$region, levels = ord)
+  p$year <- factor(p$year)
+  nat <- primary_rows(ec); nat <- nat[nat$id_region == "00" & nat$year == 2025, ]
+  ggplot2::ggplot(p, ggplot2::aes(100 * effective_coverage, region)) +
+    ggplot2::geom_vline(xintercept = 100 * nat$effective_coverage, colour = effcov_ink[["secondary"]],
+                        linetype = "dashed", linewidth = 0.3) +
+    ggplot2::geom_line(ggplot2::aes(group = region), colour = effcov_ink[["grid"]], linewidth = 0.8) +
+    ggplot2::geom_point(ggplot2::aes(colour = year), size = 2.4) +
+    ggplot2::scale_colour_manual(values = c("2017" = effcov_colours[["blue"]], "2025" = effcov_colours[["orange"]])) +
+    ggplot2::scale_x_continuous(labels = function(x) paste0(x, "%")) +
+    ggplot2::labs(x = "Effective coverage", y = NULL,
+                  caption = "Dashed line: Chile 2025.\nIndirect need (national age-sex prevalence): regional prevalence differences are not captured.") +
+    effcov_theme()
+}
+
+effcov_fig_slopes <- function(joint_primary) {
+  re <- joint_primary$ranef
+  d <- data.frame(care = re[["tc"]], control = re[["tq"]])
+  ggplot2::ggplot(d, ggplot2::aes(care, control)) +
+    ggplot2::geom_hline(yintercept = 0, colour = effcov_ink[["secondary"]], linewidth = 0.3) +
+    ggplot2::geom_vline(xintercept = 0, colour = effcov_ink[["secondary"]], linewidth = 0.3) +
+    ggplot2::geom_point(colour = effcov_colours[["blue"]], size = 1.8, alpha = 0.7) +
+    ggplot2::labs(x = "Comuna deviation, slope of log care coverage (per decade)",
+                  y = "Comuna deviation, slope of log control (per decade)",
+                  caption = sprintf("Joint negative binomial GLMM, %d comunas. Slope correlation %.2f.\nShare of between-comuna variance of the effective-coverage slope: care %.0f%%, control %.0f%%.",
+                                    joint_primary$units, joint_primary$slope_correlation,
+                                    100 * joint_primary$slope_variance_share[["care"]],
+                                    100 * joint_primary$slope_variance_share[["control"]])) +
+    effcov_theme()
+}
+
+effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, dir = "outputs/effcov_paper") {
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  f <- file.path(dir, c("table1_national_cascade.csv", "table2_change_decomposition.csv",
+                        "table3_joint_model_specs.csv", "figure1_national.png",
+                        "figure2_regions.png", "figure3_comuna_slopes.png"))
+  utils::write.csv(effcov_table_national(ec), f[1], row.names = FALSE)
+  utils::write.csv(effcov_table_change(change_list), f[2], row.names = FALSE)
+  utils::write.csv(effcov_table_joint(joint_summary), f[3], row.names = FALSE)
+  ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
+  ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
+  ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary), width = 6.5, height = 5, dpi = 300, bg = "white")
+  f
+}
