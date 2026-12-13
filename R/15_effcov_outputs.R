@@ -72,9 +72,9 @@ effcov_fig_national <- function(ec) {
   lo <- primary_rows(ec, "ci_high"); lo <- lo[lo$id_region == "00", ]
   hi <- primary_rows(ec, "ci_low"); hi <- hi[hi$id_region == "00", ]
   long <- rbind(
-    data.frame(year = p$year, value = 100 * p$care_coverage, series = "Care coverage (in care / need)"),
-    data.frame(year = p$year, value = 100 * p$control_in_care, series = "Control among those in care"),
-    data.frame(year = p$year, value = 100 * p$effective_coverage, series = "Effective coverage (controlled / need)")
+    data.frame(year = p$year, value = 100 * p$care_coverage, series = "Care coverage (C = in care / need)"),
+    data.frame(year = p$year, value = 100 * p$control_in_care, series = "Glycaemic control among people in care (Q)"),
+    data.frame(year = p$year, value = 100 * p$effective_coverage, series = "Effective coverage (E = controlled / need)")
   )
   band <- data.frame(year = p$year, lo = 100 * lo$effective_coverage[match(p$year, lo$year)],
                      hi = 100 * hi$effective_coverage[match(p$year, hi$year)])
@@ -123,8 +123,8 @@ effcov_fig_slopes <- function(joint_primary) {
     ggplot2::geom_hline(yintercept = 0, colour = effcov_ink[["secondary"]], linewidth = 0.3) +
     ggplot2::geom_vline(xintercept = 0, colour = effcov_ink[["secondary"]], linewidth = 0.3) +
     ggplot2::geom_point(colour = effcov_colours[["blue"]], size = 1.8, alpha = 0.7) +
-    ggplot2::labs(x = "Comuna deviation, slope of log care coverage (per decade)",
-                  y = "Comuna deviation, slope of log control (per decade)",
+    ggplot2::labs(x = "Comuna deviation, slope of log care coverage C (per decade)",
+                  y = "Comuna deviation, slope of log glycaemic control Q (per decade)",
                   caption = sprintf("Joint negative binomial GLMM, %d comunas. Slope correlation %.2f.\nShare of between-comuna variance of the effective-coverage slope: care %.0f%%, control %.0f%%.",
                                     joint_primary$units, joint_primary$slope_correlation,
                                     100 * joint_primary$slope_variance_share[["care"]],

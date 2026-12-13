@@ -7,7 +7,9 @@
 # and age x INE base 2017 comuna population, i.e. indirect: no geographic
 # variation in prevalence beyond age-sex structure):
 #   care_coverage  C = in_care / need
-#   control        Q = controlled / in_care        (EGCC, ages 15-79)
+#   control        Q = controlled / in_care        (programme glycaemic control,
+#                  ages 15-79; called EGCC in chapter 1, not used here so
+#                  that it is not confused with E)
 #   effective      E = controlled / need = C x Q
 #
 # Contribution: log E = log C + log Q exactly, so the change in E between

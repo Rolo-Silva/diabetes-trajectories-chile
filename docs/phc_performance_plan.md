@@ -6,7 +6,12 @@ Status: design approved by Rolando 2026-12-13 (all six decisions): comuna unit w
 How did primary care performance in type 2 diabetes evolve across comunas in 2014-2025, and how much of the change and of the between-comuna variation in effective coverage comes from reaching people with diabetes (care coverage) versus controlling them once in care (control)?
 
 ## Difference from chapter 1
-Chapter 1 models trajectories of control among people in care (EGCC) and fundus screening coverage among people in care. Here the denominator is the estimated population with diabetes, so the new quantity is care coverage C and effective coverage E = C x Q. Q (= EGCC 15-79) enters only as a component.
+Chapter 1 models trajectories of glycaemic control among people in care and fundus screening coverage among people in care. Here the denominator is the estimated population with diabetes, so the new quantity is care coverage C and effective coverage E = C x Q. Q enters only as a component.
+
+## Terms (Rolando, 2026-12-13)
+- C: care coverage (people with diabetes under control in the PSCV / estimated people with diabetes).
+- Q: glycaemic control among people in care (short: programme glycaemic control). It is the indicator called EGCC in chapter 1; that label is not used in this paper, to avoid confusion with E. Methods states the equivalence in one sentence.
+- E: effective coverage = C x Q.
 
 ## Definitions (ages 15-79, December cut, 2014-2025)
 - need: ENS sex x age prevalence (2016-17 microdata; 2009-10 report tables), linear 2010-2017 then flat, x INE base 2017 comuna population. Indirect: no geographic variation beyond age-sex structure (ENS 2009-10 found no significant regional differences except lower Los Lagos).

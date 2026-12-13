@@ -416,7 +416,8 @@ apply_fonasa_share <- function(pop, fonasa) {
 #   need, in_care, controlled,
 #   care_coverage      in_care / need
 #   effective_coverage controlled / need
-#   control_in_care    controlled / in_care (the chapter 1 EGCC, ages 15-79)
+#   control_in_care    controlled / in_care (programme glycaemic control Q,
+#                      ages 15-79; the chapter 1 indicator)
 #   in_care_exceeds_need flag (in_care > need: denominator too small)
 # -------------------------------------------------------------------------
 
