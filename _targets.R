@@ -666,7 +666,7 @@ list(
   # 20. Primary care performance by comuna and contribution to effective
   #     coverage (R/14). Ages 15-79, 2014-2025. Need is indirect (national
   #     ENS sex x age prevalence x INE base 2017 comuna population).
-  #     Design pending Rolando's decisions (docs/phc_performance_plan.md).
+  #     Decisions approved by Rolando 2026-12-13 (docs/phc_performance_plan.md).
   # -------------------------------------------------------------------------
 
   tar_target(comuna_cascade, {
@@ -683,8 +683,15 @@ list(
                                      ine_comuna_population)),
   tar_target(effective_change_2014_2025, decompose_effective_change(comuna_performance, 2014, 2025)),
   tar_target(effective_change_2014_2019, decompose_effective_change(comuna_performance, 2014, 2019)),
-  tar_target(joint_trajectories, fit_joint_trajectories(comuna_performance)),
-  tar_target(joint_trajectories_flat2017, fit_joint_trajectories(comuna_performance, scenario = "flat2017")),
+  tar_target(joint_specs, joint_trajectory_specs()),
+  tar_target(joint_trajectories, {
+    j <- fit_joint_trajectories(comuna_performance, scenario = joint_specs$scenario,
+                                definition = joint_specs$definition,
+                                exclude_over_need = joint_specs$exclude_over_need, level = joint_specs$level)
+    j$spec <- joint_specs$spec
+    j
+  }, pattern = map(joint_specs), iteration = "list"),
+  tar_target(joint_trajectories_summary, summarise_joint_trajectories(joint_trajectories)),
   tar_target(phc_performance_files, {
     dir.create("outputs/phc_performance", recursive = TRUE, showWarnings = FALSE)
     f <- c("outputs/phc_performance/comuna_performance.csv",
@@ -694,10 +701,7 @@ list(
     utils::write.csv(comuna_performance, f[1], row.names = FALSE)
     utils::write.csv(effective_change_2014_2025$comuna, f[2], row.names = FALSE)
     utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
-    utils::write.csv(data.frame(model = c("linear", "flat2017"),
-                                rbind(joint_trajectories$slope_variance_share, joint_trajectories_flat2017$slope_variance_share),
-                                slope_correlation = c(joint_trajectories$slope_correlation, joint_trajectories_flat2017$slope_correlation)),
-                     f[4], row.names = FALSE)
+    utils::write.csv(joint_trajectories_summary, f[4], row.names = FALSE)
     f
   }, format = "file"),
 

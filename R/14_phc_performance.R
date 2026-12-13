@@ -104,6 +104,42 @@ decompose_effective_change <- function(perf, y0, y1) {
 }
 
 
+# Servicio-level counts with the same columns (id_comuna holds the Servicio
+# name, so the model code is shared).
+aggregate_to_servicio <- function(p) {
+  a <- stats::aggregate(cbind(in_care, controlled, need) ~ year + servicio_salud + scenario + definition, data = p, FUN = sum)
+  a$id_comuna <- a$servicio_salud
+  a$care_coverage <- a$in_care / a$need; a$control <- a$controlled / a$in_care; a$effective <- a$controlled / a$need
+  a
+}
+
+# Specifications fitted (decisions approved by Rolando 2026-12-13): primary
+# = comuna, linear prevalence, fpg_or_dx; sensitivity = other prevalence
+# scenarios, glucose-only definition, comunas with C > 1 excluded, Servicio.
+joint_trajectory_specs <- function() {
+  data.frame(
+    spec = c("primary", "flat2017", "flat2010", "extrap", "ci_low", "ci_high", "fpg_only",
+             "exclude_over_need", "servicio"),
+    scenario = c("linear", "flat2017", "flat2010", "extrap", "ci_low", "ci_high", "flat2017", "linear", "linear"),
+    definition = c(rep("fpg_or_dx", 6), "fpg_only", "fpg_or_dx", "fpg_or_dx"),
+    exclude_over_need = c(rep(FALSE, 7), TRUE, FALSE),
+    level = c(rep("comuna", 8), "servicio"),
+    stringsAsFactors = FALSE
+  )
+}
+
+# One row per specification: variance shares of the E slope, slope
+# correlation, baseline-slope correlations, convergence.
+summarise_joint_trajectories <- function(fits) {
+  do.call(rbind, lapply(fits, function(j) {
+    cr <- attr(j$comuna_cov, "correlation")
+    data.frame(spec = j$spec, level = j$level, units = j$units, converged = j$converged,
+               share_care = j$slope_variance_share[["care"]], share_control = j$slope_variance_share[["control"]],
+               share_cov = j$slope_variance_share[["cov2"]], slope_correlation = j$slope_correlation,
+               baseline_slope_cor_care = cr["care", "tc"], baseline_slope_cor_control = cr["ctrl", "tq"])
+  }))
+}
+
 # -------------------------------------------------------------------------
 # fit_joint_trajectories()
 # Joint growth model of care coverage and control, comuna in Servicio.
@@ -117,10 +153,17 @@ decompose_effective_change <- function(perf, y0, y1) {
 # The comuna slope of log E is the sum of its log C and log Q slopes, so
 # var(slope E) = var(C) + var(Q) + 2 cov(C, Q) splits between-comuna
 # variation in effective-coverage trajectories into the two components.
+# The baseline-slope correlation partly reflects regression to the mean
+# (noisy small-comuna baselines); report it as such, not as a finding.
 # -------------------------------------------------------------------------
 
-fit_joint_trajectories <- function(perf, df = 3, scenario = "linear", definition = "fpg_or_dx") {
-  p <- perf[perf$scenario == scenario & perf$definition == definition & perf$controlled > 0, ]
+fit_joint_trajectories <- function(perf, df = 3, scenario = "linear", definition = "fpg_or_dx",
+                                   exclude_over_need = FALSE, level = c("comuna", "servicio")) {
+  level <- match.arg(level)
+  p <- perf[perf$scenario == scenario & perf$definition == definition, ]
+  if (exclude_over_need) p <- p[!p$id_comuna %in% unique(p$id_comuna[p$care_exceeds_need]), ]
+  if (level == "servicio") p <- aggregate_to_servicio(p)
+  p <- p[p$controlled > 0, ]
   p$t <- (p$year - 2014) / 10
   stack <- rbind(
     data.frame(p[c("id_comuna", "servicio_salud", "year", "t")], outcome = "care",
@@ -134,10 +177,13 @@ fit_joint_trajectories <- function(perf, df = 3, scenario = "linear", definition
   stack$tc <- stack$t * stack$care; stack$tq <- stack$t * stack$ctrl
   f <- y ~ 0 + outcome + outcome:splines::ns(t, df = df) + outcome:covid + offset(offset) +
     (0 + care + ctrl + tc + tq | id_comuna) + (0 + care + ctrl | servicio_salud)
+  if (level == "servicio") f <- stats::update(f, . ~ . - (0 + care + ctrl | servicio_salud))
   fit <- glmmTMB::glmmTMB(f, data = stack, family = glmmTMB::nbinom2(), dispformula = ~outcome)
   vc <- glmmTMB::VarCorr(fit)$cond$id_comuna
   slope_var <- c(care = vc["tc", "tc"], control = vc["tq", "tq"], cov2 = 2 * vc["tc", "tq"])
-  list(fit = fit, n = nrow(p), comunas = length(unique(p$id_comuna)),
+  list(fit = fit, level = level, scenario = scenario, definition = definition,
+       exclude_over_need = exclude_over_need, n = nrow(p), units = length(unique(p$id_comuna)),
+       converged = fit$fit$convergence == 0 && isTRUE(fit$sdr$pdHess),
        comuna_cov = vc, slope_variance_share = slope_var / sum(slope_var),
        slope_correlation = attr(vc, "correlation")["tc", "tq"],
        ranef = glmmTMB::ranef(fit)$cond$id_comuna)

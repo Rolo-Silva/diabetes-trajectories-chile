@@ -1,6 +1,6 @@
-# Primary care performance trajectories and their contribution to effective coverage (DRAFT)
+# Primary care performance trajectories and their contribution to effective coverage
 
-Status: prototype on the verified REM extracts; design decisions pending Rolando.
+Status: design approved by Rolando 2026-12-13 (all six decisions): comuna unit with indirect need, Servicio as robustness; joint GLMM of C and Q primary, LCMM only descriptive and only in the TRE; exact log decomposition plus slope-variance partition; 2014-2025; separate paper from chapter 1 centred on C and E (Q only as a component); comunas with C > 1 kept untruncated, excluded in a sensitivity analysis.
 
 ## Question
 How did primary care performance in type 2 diabetes evolve across comunas in 2014-2025, and how much of the change and of the between-comuna variation in effective coverage comes from reaching people with diabetes (care coverage) versus controlling them once in care (control)?
@@ -17,3 +17,9 @@ Chapter 1 models trajectories of control among people in care (EGCC) and fundus 
 2. Exact log decomposition of the change in E (dlog E = dlog C + dlog Q), national and per comuna, 2014-2025 and 2014-2019.
 3. Joint growth model: stacked negative binomial GLMM (glmmTMB), in care with offset log need and controlled with offset log in care; outcome-specific natural spline of time, COVID term (2020-2021), correlated comuna random intercepts and slopes for both outcomes, Servicio intercepts. Between-comuna variance of the E slope = var(C slope) + var(Q slope) + 2 cov.
 4. Sensitivity: prevalence scenarios (flat2017, flat2010, extrap, CI bounds), fpg_only, comunas with C > 1 excluded, Servicio level.
+
+## Specifications (joint_trajectory_specs())
+primary (comuna, linear, fpg_or_dx); flat2017; flat2010; extrap; ci_low; ci_high; fpg_only (flat2017); exclude_over_need (comunas with any C > 1 dropped); servicio (Servicio-level counts, no Servicio random effect). Prototype 2026-12-13: all converged; comuna shares of E-slope variance 0.67-0.70 (C) and 0.33-0.34 (Q) across all comuna specifications. Servicio level (30 units): C and Q slopes negatively correlated (-0.38), so the comuna partition does not carry over to aggregates; the 4 x 4 covariance with 30 units is fragile.
+
+## Caveat
+Baseline-slope correlations (control -0.61) include regression to the mean from noisy small-comuna baselines; do not report them as substantive findings without a reliability check.
