@@ -209,7 +209,9 @@ estimate_ens_prevalence <- function(ens, wave_year) {
 # 15-79, overall and by insurance: aware (diagnosis), medicated, HbA1c
 # measured, HbA1c < 7% among all with diabetes (unmeasured counted as not
 # controlled) and among the measured. "HbA1c < 7% / all with diabetes" is
-# the survey's own crude effective coverage, all sectors.
+# a biological state, not a care outcome: it includes undiagnosed people
+# whose HbA1c is below 7% (controlled_undiagnosed). controlled_treated
+# (any treatment and HbA1c < 7%) is the survey quantity closest to E.
 estimate_ens_cascade <- function(ens) {
   des <- ens_design(ens)
   des <- subset(des, !is.na(fpg_or_dx) & fpg_or_dx == 1)
@@ -218,12 +220,17 @@ estimate_ens_cascade <- function(ens) {
                        controlled = as.numeric(!is.na(hba1c) & hba1c < 7),
                        aware = as.numeric(dx), medicated_n = as.numeric(medicated),
                        treated_any_n = as.numeric(treated_any))
-  f <- ~aware + medicated_n + treated_any_n + hba1c_measured + controlled
+  des <- stats::update(des,
+                       controlled_undiagnosed = as.numeric(controlled == 1 & aware == 0),
+                       controlled_treated = as.numeric(controlled == 1 & treated_any_n == 1))
+  f <- ~aware + medicated_n + treated_any_n + hba1c_measured + controlled +
+    controlled_undiagnosed + controlled_treated
   one <- function(des, group) {
     e <- survey::svymean(f, des)
     m <- survey::svymean(~controlled, subset(des, hba1c_measured == 1))
     data.frame(group = group, n = nrow(des$variables),
-               indicator = c("aware", "medicated", "treated_any", "hba1c_measured", "controlled_all", "controlled_among_measured"),
+               indicator = c("aware", "medicated", "treated_any", "hba1c_measured", "controlled_all",
+                             "controlled_undiagnosed", "controlled_treated", "controlled_among_measured"),
                estimate = c(unname(stats::coef(e)), unname(stats::coef(m))),
                se = c(unname(survey::SE(e)), unname(survey::SE(m))), stringsAsFactors = FALSE)
   }
