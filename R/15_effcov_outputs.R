@@ -3,6 +3,7 @@
 # Tables and figures for effective coverage of type 2 diabetes care and the
 # primary care performance analysis (R/13, R/14). Primary specification:
 # fpg_or_dx, linear prevalence, INE base 2017, ages 15-79.
+#   Figures carry no caption (Lancet style): legends and footnotes are in the manuscript text.
 #
 #   effcov_table_national()   Table 1: national cascade by year
 #   effcov_table_change()     Table 2: log decomposition of the change in E
@@ -91,10 +92,7 @@ effcov_fig_national <- function(ec) {
     ggplot2::scale_colour_manual(values = cols) +
     ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 1), expand = ggplot2::expansion(add = c(0.3, 1.2))) +
     ggplot2::scale_y_continuous(limits = c(0, 60), labels = function(x) paste0(x, "%")) +
-    ggplot2::labs(x = NULL, y = NULL,
-                  caption = paste("Ages 15-79, public primary care programme (REM P4, December). Need: ENS prevalence",
-                                  "(glucose >= 126 or diagnosis), linear 2010-2017, x INE base 2017 population.",
-                                  "Band: prevalence 95% CI.", sep = "\n")) +
+    ggplot2::labs(x = NULL, y = "Percentage of people with diabetes or in care") +
     effcov_theme() + ggplot2::guides(colour = ggplot2::guide_legend(nrow = 3))
 }
 
@@ -112,8 +110,7 @@ effcov_fig_regions <- function(ec) {
     ggplot2::geom_point(ggplot2::aes(colour = year), size = 2.4) +
     ggplot2::scale_colour_manual(values = c("2017" = effcov_colours[["blue"]], "2025" = effcov_colours[["orange"]])) +
     ggplot2::scale_x_continuous(labels = function(x) paste0(x, "%")) +
-    ggplot2::labs(x = "Effective coverage", y = NULL,
-                  caption = "Dashed line: Chile 2025.\nIndirect need (national age-sex prevalence): regional prevalence differences are not captured.") +
+    ggplot2::labs(x = "Effective coverage", y = NULL) +
     effcov_theme()
 }
 
@@ -125,11 +122,7 @@ effcov_fig_slopes <- function(joint_primary) {
     ggplot2::geom_vline(xintercept = 0, colour = effcov_ink[["secondary"]], linewidth = 0.3) +
     ggplot2::geom_point(colour = effcov_colours[["blue"]], size = 1.8, alpha = 0.7) +
     ggplot2::labs(x = "Comuna deviation, slope of log care coverage C (per decade)",
-                  y = "Comuna deviation, slope of log glycaemic control Q (per decade)",
-                  caption = sprintf("Joint negative binomial GLMM, %d comunas. Slope correlation %.2f.\nShare of between-comuna variance of the effective-coverage slope: care %.0f%%, control %.0f%%.",
-                                    joint_primary$units, joint_primary$slope_correlation,
-                                    100 * joint_primary$slope_variance_share[["care"]],
-                                    100 * joint_primary$slope_variance_share[["control"]])) +
+                  y = "Comuna deviation, slope of log glycaemic control Q (per decade)") +
     effcov_theme()
 }
 
