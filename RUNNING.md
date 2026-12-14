@@ -123,7 +123,7 @@ Code: `R/13_effective_coverage.R`, targets in section 19 of `_targets.R`. Run on
 | FONASA beneficiaries by region, sex and age group, by year (optional; not held) | FONASA open data | `FONASA_FILE`: csv with year, id_region ("01".."16"), sex (men/women), age_lower, age_upper, beneficiaries |
 | ENS 2009-10 report tables (no microdata) | `data/ens_2010_report.csv`, transcribed from `data/sources/ens_2009_2010_report_part1.txt` (Tablas V.2.4.6 and V.2.4.10) | in the repository |
 
-ENS weights: `Fexp_F1F2EX1p_Corr` (questionnaire F1 crossed with laboratory Ex1), design `Conglomerado`/`Estrato`, as the database manual prescribes. The official 12.3% is not glucose-only: the microdata give 5.5% (ages 15+) for glucose >= 126 alone and 11.9% (12.7% counting diagnosis only in pregnancy) for glucose >= 126 or self-reported diagnosis.
+ENS weights: `Fexp_F1F2EX1p_Corr` (questionnaire F1 crossed with laboratory Ex1), design `Conglomerado`/`Estrato`, as the database manual prescribes. The official 12.3% (ages 15+) is close to the microdata estimate for glucose >= 126 or self-reported diagnosis: 11.9% (12.7% counting diagnosis only in pregnancy).
 
 Outputs in `outputs/effective_coverage/`: `effective_coverage_region_year.csv` (need, in care, controlled, care coverage, effective coverage, control among those in care; region and Chile x year x scenario x definition x population source), `p4_region_totals.csv` (REM numerators, all ages), `ens_prevalence.csv`, `ens_cascade_2017.csv` (ENS cascade: aware, medicated, HbA1c measured, HbA1c < 7%; all and by FONASA/ISAPRE).
 

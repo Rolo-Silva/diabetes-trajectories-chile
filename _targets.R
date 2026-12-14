@@ -613,13 +613,13 @@ list(
   tar_target(ens_prevalence_2017, estimate_ens_prevalence(ens_2016, 2017)),
   tar_target(ens_cascade_2017, estimate_ens_cascade(ens_2016)),
   # Waves by definition: fpg_or_dx = 2017 microdata + 2010 report by sex x
-  # age (primary); fpg_only = 2017 microdata only (flat); official = 2016-17
-  # first-results figures, both waves, both sexes.
+  # age (primary); official = 2016-17 first-results figures, both waves,
+  # both sexes (sensitivity).
   tar_target(ens_prevalence,
              rbind(ens_prevalence_2017,
                    ens_2010_report$prevalence,
                    transform(ens_published, se = NA_real_, n = NA_real_)[names(ens_prevalence_2017)])),
-  tar_target(ens_definitions, c("fpg_or_dx", "fpg_only", "official")),
+  tar_target(ens_definitions, c("fpg_or_dx", "official")),
   tar_target(ens_ci, ens_ci_factors(ens_prevalence_2017, ens_2010_report)),
   tar_target(prevalence_by_year,
              interpolate_prevalence(ens_prevalence, effcov_years, ens_definitions,

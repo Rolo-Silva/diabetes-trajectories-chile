@@ -127,11 +127,9 @@ ens_age_groups <- c(15, 25, 45, 65, 80)
 
 # read_ens_published(): official age-group figures, both sexes pooled
 # (ENS 2016-17 first results, MINSAL Nov 2017, with ENS 2009-10 recomputed
-# by MINSAL with the same definition). The slide text defines "sospecha de
-# diabetes" as fasting glucose >= 126, but the 2016-17 microdata give 5.5%
-# (ages 15+) for glucose alone and 11.9-12.7% for glucose >= 126 or
-# self-reported diagnosis (without / with diagnosis only in pregnancy), so
-# the official 12.3% includes self-report. Stored as definition "official".
+# by MINSAL with the same definition). The official 12.3% (ages 15+) is
+# reproduced within 0.4 points by fpg_or_dx in the microdata (11.9%, 12.7%
+# counting diagnosis only in pregnancy). Stored as definition "official".
 read_ens_published <- function(path) {
   x <- utils::read.csv(path, stringsAsFactors = FALSE, comment.char = "#")
   need <- c("wave_year", "age_lower", "age_upper", "sex", "definition", "prevalence", "source")
@@ -173,11 +171,9 @@ read_ens_2017 <- function(path) {
 
 # Analysis sample: lab weight present, ages 15-79; a person without a
 # glucose value counts for fpg_or_dx only if diagnosed (else NA, dropped).
-# Definitions: fpg_or_dx (glucose >= 126 or diagnosis outside pregnancy;
-# primary) and fpg_only (glucose >= 126; the official indicator).
+# Definition: fpg_or_dx (glucose >= 126 or diagnosis outside pregnancy).
 ens_design <- function(ens, age_min = 15, age_max = 79) {
   d <- ens[!is.na(ens$weight) & ens$weight > 0 & ens$age >= age_min & ens$age <= age_max, ]
-  d$fpg_only  <- as.numeric(d$fpg >= 126)                                 # NA without glucose
   d$fpg_or_dx <- ifelse(d$dx, 1, as.numeric(d$fpg >= 126))                # NA only if no glucose and no diagnosis
   d$age_lower <- ens_age_groups[findInterval(d$age, ens_age_groups)]
   options(survey.lonely.psu = "adjust")
@@ -187,7 +183,7 @@ ens_design <- function(ens, age_min = 15, age_max = 79) {
 estimate_ens_prevalence <- function(ens, wave_year) {
   des <- ens_design(ens)
   d <- des$variables
-  out <- lapply(c("fpg_or_dx", "fpg_only"), function(def) {
+  out <- lapply("fpg_or_dx", function(def) {
     e <- survey::svyby(stats::as.formula(paste0("~", def)), ~sex + age_lower, des, survey::svymean, na.rm = TRUE)
     n <- stats::aggregate(stats::as.formula(paste(def, "~ sex + age_lower")), data = d[!is.na(d[[def]]), ], FUN = length)
     data.frame(wave_year = wave_year, sex = e$sex, age_lower = e$age_lower,
@@ -198,7 +194,7 @@ estimate_ens_prevalence <- function(ens, wave_year) {
   })
   out <- do.call(rbind, out)
   # crude 15-79 totals, to check against the official figure
-  attr(out, "crude") <- sapply(c("fpg_or_dx", "fpg_only"), function(def) {
+  attr(out, "crude") <- sapply("fpg_or_dx", function(def) {
     m <- survey::svymean(stats::as.formula(paste0("~", def)), des, na.rm = TRUE)
     c(prevalence = unname(stats::coef(m)), se = unname(survey::SE(m)))
   })

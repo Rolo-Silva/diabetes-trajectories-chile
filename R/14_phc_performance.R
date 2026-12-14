@@ -132,15 +132,15 @@ aggregate_to_servicio <- function(p) {
 
 # Specifications fitted (decisions approved by Rolando 2026-12-13): primary
 # = comuna, linear prevalence, fpg_or_dx; sensitivity = other prevalence
-# scenarios, glucose-only definition, comunas with C > 1 excluded, Servicio.
+# scenarios, comunas with C > 1 excluded, Servicio.
 joint_trajectory_specs <- function() {
   data.frame(
-    spec = c("primary", "flat2017", "flat2010", "extrap", "ci_low", "ci_high", "fpg_only",
+    spec = c("primary", "flat2017", "flat2010", "extrap", "ci_low", "ci_high",
              "exclude_over_need", "servicio"),
-    scenario = c("linear", "flat2017", "flat2010", "extrap", "ci_low", "ci_high", "flat2017", "linear", "linear"),
-    definition = c(rep("fpg_or_dx", 6), "fpg_only", "fpg_or_dx", "fpg_or_dx"),
-    exclude_over_need = c(rep(FALSE, 7), TRUE, FALSE),
-    level = c(rep("comuna", 8), "servicio"),
+    scenario = c("linear", "flat2017", "flat2010", "extrap", "ci_low", "ci_high", "linear", "linear"),
+    definition = "fpg_or_dx",
+    exclude_over_need = c(rep(FALSE, 6), TRUE, FALSE),
+    level = c(rep("comuna", 7), "servicio"),
     stringsAsFactors = FALSE
   )
 }
