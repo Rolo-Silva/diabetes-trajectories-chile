@@ -7,7 +7,9 @@
 #
 #   effcov_table_national()   Table 1: national cascade by year
 #   effcov_table_change()     Table 2: log decomposition of the change in E
-#   effcov_table_joint()      Table 3: joint model, all specifications
+#   effcov_table_joint()      Table 3: joint model, primary and structural specs
+#   effcov_table_joint_scenarios()  Table 3 footnote: range over prevalence scenarios
+#   effcov_table_sensitivity()      Table S1: national E, official prevalence / INE 2024
 #   effcov_fig_national()     Figure 1: C, Q and E, Chile 2014-2025
 #   effcov_fig_regions()      Figure 2: E by region, 2017 and 2025
 #   effcov_fig_slopes()       Figure 3: comuna slopes of C and Q
@@ -62,10 +64,36 @@ effcov_table_change <- function(change_list) {
              dlog_E = round(x$dlog_effective, 3), dlog_C = round(x$dlog_care, 3), dlog_Q = round(x$dlog_control, 3))
 }
 
+effcov_prevalence_specs <- c("flat2017", "flat2010", "extrap", "ci_low", "ci_high")
+
 effcov_table_joint <- function(summary) {
-  data.frame(summary[c("spec", "level", "units", "converged")],
-             share_care = round(summary$share_care, 2), share_control = round(summary$share_control, 2),
-             share_cov = round(summary$share_cov, 2), slope_cor = round(summary$slope_correlation, 2))
+  x <- summary[!summary$spec %in% effcov_prevalence_specs, ]
+  data.frame(x[c("spec", "level", "units", "converged")],
+             share_care = round(x$share_care, 2), share_control = round(x$share_control, 2),
+             share_cov = round(x$share_cov, 2), slope_cor = round(x$slope_correlation, 2))
+}
+
+# Footnote to Table 3: range of each quantity over the prevalence scenarios.
+effcov_table_joint_scenarios <- function(summary) {
+  x <- summary[summary$spec %in% effcov_prevalence_specs, ]
+  q <- c(share_care = "share_care", share_control = "share_control", share_cov = "share_cov",
+         slope_cor = "slope_correlation")
+  data.frame(quantity = names(q), specs = paste(x$spec, collapse = ", "),
+             all_converged = all(x$converged),
+             min = sapply(q, function(v) round(min(x[[v]]), 2)),
+             max = sapply(q, function(v) round(max(x[[v]]), 2)), row.names = NULL)
+}
+
+# Table S1: national E by year, primary vs sensitivity inputs (official
+# published prevalence; INE base 2024 population where available).
+effcov_table_sensitivity <- function(ec) {
+  x <- ec[ec$id_region == "00" & ec$scenario == "linear" & ec$definition %in% c("fpg_or_dx", "official"), ]
+  x$input <- ifelse(x$definition == "official", "official_prevalence",
+                    ifelse(x$population_source == "ine_base2017", "primary", x$population_source))
+  x <- x[x$definition == "fpg_or_dx" | x$population_source == "ine_base2017", ]
+  w <- stats::reshape(data.frame(year = x$year, input = x$input, E_pct = round(100 * x$effective_coverage, 1)),
+                      idvar = "year", timevar = "input", direction = "wide")
+  w[order(w$year), ]
 }
 
 effcov_fig_national <- function(ec) {
@@ -130,12 +158,15 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   f <- file.path(dir, c("table1_national_cascade.csv", "table2_change_decomposition.csv",
                         "table3_joint_model_specs.csv", "figure1_national.png",
-                        "figure2_regions.png", "figure3_comuna_slopes.png"))
+                        "figure2_regions.png", "figure3_comuna_slopes.png",
+                        "table3_footnote_prevalence_scenarios.csv", "tableS1_national_sensitivity.csv"))
   utils::write.csv(effcov_table_national(ec), f[1], row.names = FALSE)
   utils::write.csv(effcov_table_change(change_list), f[2], row.names = FALSE)
   utils::write.csv(effcov_table_joint(joint_summary), f[3], row.names = FALSE)
   ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary), width = 6.5, height = 5, dpi = 300, bg = "white")
+  utils::write.csv(effcov_table_joint_scenarios(joint_summary), f[7], row.names = FALSE)
+  utils::write.csv(effcov_table_sensitivity(ec), f[8], row.names = FALSE)
   f
 }
