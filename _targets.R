@@ -700,16 +700,30 @@ list(
     j
   }, pattern = map(joint_specs), iteration = "list"),
   tar_target(joint_trajectories_summary, summarise_joint_trajectories(joint_trajectories)),
+  # Checks of the rate model for Q (approved by Rolando 2026-12-15): fitted
+  # Q bound in every comuna spec, and the variance partition with Q refitted
+  # as log-binomial (beta-binomial logit fallback) against a univariate rate refit.
+  tar_target(joint_q_bound, do.call(rbind, lapply(Filter(function(j) j$level == "comuna", joint_trajectories), check_q_bound))),
+  tar_target(q_families, c("nbinom_rate", "binomial_log", "betabinomial_logit", "binomial_logit")),
+  tar_target(q_family_sensitivity,
+             fit_q_family_sensitivity(comuna_performance,
+                                      Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
+                                      family = q_families),
+             pattern = map(q_families)),
   tar_target(phc_performance_files, {
     dir.create("outputs/phc_performance", recursive = TRUE, showWarnings = FALSE)
     f <- c("outputs/phc_performance/comuna_performance.csv",
            "outputs/phc_performance/effective_change_2014_2025_comuna.csv",
            "outputs/phc_performance/effective_change_national.csv",
-           "outputs/phc_performance/joint_trajectories_variance.csv")
+           "outputs/phc_performance/joint_trajectories_variance.csv",
+           "outputs/phc_performance/joint_q_bound.csv",
+           "outputs/phc_performance/q_family_sensitivity.csv")
     utils::write.csv(comuna_performance, f[1], row.names = FALSE)
     utils::write.csv(effective_change_2014_2025$comuna, f[2], row.names = FALSE)
     utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
     utils::write.csv(joint_trajectories_summary, f[4], row.names = FALSE)
+    utils::write.csv(joint_q_bound, f[5], row.names = FALSE)
+    utils::write.csv(q_family_sensitivity, f[6], row.names = FALSE)
     f
   }, format = "file"),
 

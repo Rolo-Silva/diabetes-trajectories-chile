@@ -162,8 +162,11 @@ summarise_joint_trajectories <- function(fits) {
 # Joint growth model of care coverage and control, comuna in Servicio.
 # Stacked counts, negative binomial (log link):
 #   in_care    ~ offset(log need)     -> log C
-#   controlled ~ offset(log in_care)  -> log Q (rate approximation of the
-#                                        binomial; Q is well below 1)
+#   controlled ~ offset(log in_care)  -> log Q (modelled as a rate, the
+#                                        modified-Poisson approach; keeps
+#                                        log C + log Q additive but does not
+#                                        bound Q below 1: see check_q_bound()
+#                                        and fit_q_family_sensitivity())
 # Fixed: outcome-specific natural spline of year (df) and a 2020-2021
 # COVID term per outcome. Random: correlated comuna intercepts and slopes
 # for both outcomes (4 x 4 covariance) and Servicio intercepts per outcome.
@@ -204,5 +207,84 @@ fit_joint_trajectories <- function(perf, df = 3, scenario = "linear", definition
        converged = fit$fit$convergence == 0 && isTRUE(fit$sdr$pdHess),
        comuna_cov = vc, slope_variance_share = slope_var / sum(slope_var),
        slope_correlation = attr(vc, "correlation")["tc", "tq"],
-       ranef = glmmTMB::ranef(fit)$cond$id_comuna)
+       ranef = glmmTMB::ranef(fit)$cond$id_comuna, data = stack)
+}
+
+# -------------------------------------------------------------------------
+# check_q_bound(): fitted Q = exp(linear predictor - log in_care) for every
+# comuna-year of a joint fit (random effects included). The rate model does
+# not constrain Q <= 1; this reports how close the fitted values come.
+# -------------------------------------------------------------------------
+check_q_bound <- function(j) {
+  d <- j$data
+  lp <- stats::predict(j$fit, type = "link")
+  q <- exp(lp[d$outcome == "control"] - d$offset[d$outcome == "control"])
+  dd <- d[d$outcome == "control", c("id_comuna", "year")]
+  data.frame(spec = j$spec, comuna_years = length(q), q_fitted_max = max(q),
+             q_fitted_p99 = unname(stats::quantile(q, 0.99)), q_fitted_median = stats::median(q),
+             n_over_1 = sum(q > 1), max_comuna = dd$id_comuna[which.max(q)], max_year = dd$year[which.max(q)])
+}
+
+# -------------------------------------------------------------------------
+# fit_q_family_sensitivity(): is the variance partition an artefact of
+# modelling Q as a negative binomial rate (variance grows with the count,
+# not with Q (1 - Q))? glmmTMB cannot mix families in one joint model, so
+# Q is refitted alone, with the same fixed effects and comuna random
+# intercept and slope (plus Servicio intercept), as
+#   "nbinom_rate"  negative binomial with offset log in_care (the primary
+#                  family, univariate; the reference for comparison),
+#   "binomial_log" binomial with log link (log-binomial: same log scale),
+#   "betabinomial_logit" beta-binomial, logit link: bounded and overdispersed
+#                  like the primary model (fallback because the log-binomial
+#                  rarely converges; on the cloud test it did not),
+#   "binomial_logit" binomial, logit link, no overdispersion (extra-binomial
+#                  noise then inflates the random slopes; shown for contrast).
+# The Q slope variance of each refit replaces the primary joint model's Q
+# slope variance; the C slope variance and the C-Q slope correlation are
+# kept from the primary joint fit. Logit slopes are put on the log scale by
+# d log Q = (1 - Q) d logit Q at the mean fitted Q (approximation). Shares
+# from these refits are approximate and are a sensitivity check only.
+# -------------------------------------------------------------------------
+fit_q_family_sensitivity <- function(perf, joint_primary, family = c("nbinom_rate", "binomial_log", "betabinomial_logit", "binomial_logit"),
+                                     df = 3, scenario = "linear", definition = "fpg_or_dx") {
+  family <- match.arg(family)
+  p <- perf[perf$scenario == scenario & perf$definition == definition & perf$in_care > 0, ]
+  p$t <- (p$year - 2014) / 10
+  p$covid <- as.integer(p$year %in% 2020:2021)
+  p$not_controlled <- p$in_care - p$controlled
+  re <- "(1 + t | id_comuna) + (1 | id_servicio)"
+  fit <- tryCatch(switch(family,
+    nbinom_rate = glmmTMB::glmmTMB(stats::as.formula(paste("controlled ~ splines::ns(t, df =", df, ") + covid + offset(log(in_care)) +", re)),
+                                   data = p[p$controlled > 0, ], family = glmmTMB::nbinom2()),
+    binomial_log = glmmTMB::glmmTMB(stats::as.formula(paste("cbind(controlled, not_controlled) ~ splines::ns(t, df =", df, ") + covid +", re)),
+                                    data = p, family = stats::binomial(link = "log"),
+                                    start = list(beta = c(log(sum(p$controlled) / sum(p$in_care)), rep(0, df + 1)))),
+    betabinomial_logit = glmmTMB::glmmTMB(stats::as.formula(paste("cbind(controlled, not_controlled) ~ splines::ns(t, df =", df, ") + covid +", re)),
+                                          data = p, family = glmmTMB::betabinomial(link = "logit")),
+    binomial_logit = glmmTMB::glmmTMB(stats::as.formula(paste("cbind(controlled, not_controlled) ~ splines::ns(t, df =", df, ") + covid +", re)),
+                                      data = p, family = stats::binomial(link = "logit"))),
+    error = function(e) e)
+  if (inherits(fit, "error")) {
+    return(data.frame(family = family, converged = FALSE, q_slope_var_log = NA_real_, q_slope_var_ratio = NA_real_,
+                      share_care = NA_real_, share_control = NA_real_, share_cov = NA_real_,
+                      note = conditionMessage(fit)))
+  }
+  converged <- fit$fit$convergence == 0 && isTRUE(fit$sdr$pdHess)
+  if (!converged) {
+    return(data.frame(family = family, converged = FALSE, q_slope_var_log = NA_real_, q_slope_var_ratio = NA_real_,
+                      share_care = NA_real_, share_control = NA_real_, share_cov = NA_real_,
+                      note = "did not converge (convergence code or non-positive-definite Hessian)"))
+  }
+  v <- glmmTMB::VarCorr(fit)$cond$id_comuna["t", "t"]
+  if (family %in% c("betabinomial_logit", "binomial_logit")) {
+    q_bar <- stats::weighted.mean(stats::predict(fit, type = "response"), p$in_care)
+    v <- v * (1 - q_bar)^2
+  }
+  vc <- joint_primary$comuna_cov
+  var_c <- vc["tc", "tc"]; var_q_joint <- vc["tq", "tq"]
+  r <- attr(vc, "correlation")["tc", "tq"]
+  parts <- c(care = var_c, control = v, cov2 = 2 * r * sqrt(var_c * v))
+  data.frame(family = family, converged = converged, q_slope_var_log = v, q_slope_var_ratio = v / var_q_joint,
+             share_care = parts[["care"]] / sum(parts), share_control = parts[["control"]] / sum(parts),
+             share_cov = parts[["cov2"]] / sum(parts), note = "", stringsAsFactors = FALSE)
 }
