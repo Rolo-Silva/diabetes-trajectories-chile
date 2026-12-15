@@ -196,8 +196,8 @@ fit_joint_trajectories <- function(perf, df = 3, scenario = "linear", definition
   stack$covid <- as.integer(stack$year %in% 2020:2021)
   stack$care <- as.integer(stack$outcome == "care"); stack$ctrl <- 1L - stack$care
   stack$tc <- stack$t * stack$care; stack$tq <- stack$t * stack$ctrl
-  f <- y ~ 0 + outcome + outcome:splines::ns(t, df = df) + outcome:covid + offset(offset) +
-    (0 + care + ctrl + tc + tq | id_comuna) + (0 + care + ctrl | id_servicio)
+  f <- eval(bquote(y ~ 0 + outcome + outcome:splines::ns(t, df = .(df)) + outcome:covid + offset(offset) +
+    (0 + care + ctrl + tc + tq | id_comuna) + (0 + care + ctrl | id_servicio)))
   if (level == "servicio") f <- stats::update(f, . ~ . - (0 + care + ctrl | id_servicio))
   fit <- glmmTMB::glmmTMB(f, data = stack, family = glmmTMB::nbinom2(), dispformula = ~outcome)
   vc <- glmmTMB::VarCorr(fit)$cond$id_comuna
@@ -287,4 +287,41 @@ fit_q_family_sensitivity <- function(perf, joint_primary, family = c("nbinom_rat
   data.frame(family = family, converged = converged, q_slope_var_log = v, q_slope_var_ratio = v / var_q_joint,
              share_care = parts[["care"]] / sum(parts), share_control = parts[["control"]] / sum(parts),
              share_cov = parts[["cov2"]] / sum(parts), note = "", stringsAsFactors = FALSE)
+}
+
+# -------------------------------------------------------------------------
+# bootstrap_joint(): parametric bootstrap of a joint fit (approved by
+# Rolando 2026-12-15). For each seed, counts are simulated from the fitted
+# model (random effects redrawn), the same model is refitted, and the
+# variance shares and the C-Q slope correlation are recomputed. Percentile
+# intervals come from summarise_bootstrap_joint(). Replicates that do not
+# converge are kept with converged = FALSE and dropped from the intervals.
+# -------------------------------------------------------------------------
+bootstrap_joint <- function(j, seeds) {
+  d <- j$data
+  do.call(rbind, lapply(seeds, function(s) {
+    d$y <- stats::simulate(j$fit, nsim = 1, seed = s)[[1]]
+    fit <- tryCatch(glmmTMB::glmmTMB(stats::formula(j$fit), data = d, family = glmmTMB::nbinom2(),
+                                     dispformula = ~outcome), error = function(e) NULL)
+    if (is.null(fit)) {
+      return(data.frame(seed = s, converged = FALSE, share_care = NA_real_, share_control = NA_real_,
+                        share_cov = NA_real_, slope_correlation = NA_real_))
+    }
+    vc <- glmmTMB::VarCorr(fit)$cond$id_comuna
+    v <- c(vc["tc", "tc"], vc["tq", "tq"], 2 * vc["tc", "tq"])
+    data.frame(seed = s, converged = fit$fit$convergence == 0 && isTRUE(fit$sdr$pdHess),
+               share_care = v[1] / sum(v), share_control = v[2] / sum(v), share_cov = v[3] / sum(v),
+               slope_correlation = attr(vc, "correlation")["tc", "tq"])
+  }))
+}
+
+summarise_bootstrap_joint <- function(boot, j) {
+  b <- boot[boot$converged, ]
+  q <- function(x) stats::quantile(x, c(0.025, 0.975), names = FALSE)
+  est <- c(share_care = j$slope_variance_share[["care"]], share_control = j$slope_variance_share[["control"]],
+           share_cov = j$slope_variance_share[["cov2"]], slope_correlation = j$slope_correlation)
+  data.frame(quantity = names(est), estimate = unname(est),
+             lower = sapply(names(est), function(v) q(b[[v]])[1]),
+             upper = sapply(names(est), function(v) q(b[[v]])[2]),
+             replicates = nrow(boot), converged = nrow(b), row.names = NULL)
 }

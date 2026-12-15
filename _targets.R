@@ -704,6 +704,16 @@ list(
   # Q bound in every comuna spec, and the variance partition with Q refitted
   # as log-binomial (beta-binomial logit fallback) against a univariate rate refit.
   tar_target(joint_q_bound, do.call(rbind, lapply(Filter(function(j) j$level == "comuna", joint_trajectories), check_q_bound))),
+  # Parametric bootstrap of the primary joint fit: 200 replicates, seeds
+  # 1-200, in 20 batches of 10 (approved by Rolando 2026-12-15).
+  tar_target(boot_batches, 1:20),
+  tar_target(joint_bootstrap,
+             bootstrap_joint(Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
+                             seeds = (boot_batches - 1L) * 10L + 1:10),
+             pattern = map(boot_batches)),
+  tar_target(joint_bootstrap_summary,
+             summarise_bootstrap_joint(joint_bootstrap,
+                                       Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]])),
   tar_target(q_families, c("nbinom_rate", "binomial_log", "betabinomial_logit", "binomial_logit")),
   tar_target(q_family_sensitivity,
              fit_q_family_sensitivity(comuna_performance,
@@ -717,13 +727,15 @@ list(
            "outputs/phc_performance/effective_change_national.csv",
            "outputs/phc_performance/joint_trajectories_variance.csv",
            "outputs/phc_performance/joint_q_bound.csv",
-           "outputs/phc_performance/q_family_sensitivity.csv")
+           "outputs/phc_performance/q_family_sensitivity.csv",
+           "outputs/phc_performance/joint_bootstrap_summary.csv")
     utils::write.csv(comuna_performance, f[1], row.names = FALSE)
     utils::write.csv(effective_change_2014_2025$comuna, f[2], row.names = FALSE)
     utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
     utils::write.csv(joint_trajectories_summary, f[4], row.names = FALSE)
     utils::write.csv(joint_q_bound, f[5], row.names = FALSE)
     utils::write.csv(q_family_sensitivity, f[6], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_summary, f[7], row.names = FALSE)
     f
   }, format = "file"),
 
