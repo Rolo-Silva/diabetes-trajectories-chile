@@ -203,32 +203,44 @@ estimate_ens_prevalence <- function(ens, wave_year) {
 
 # estimate_ens_cascade(): among people with diabetes (fpg_or_dx), ages
 # 15-79, overall and by insurance: aware (diagnosis), medicated, HbA1c
-# measured, HbA1c < 7% among all with diabetes (unmeasured counted as not
-# controlled) and among the measured. "HbA1c < 7% / all with diabetes" is
-# a biological state, not a care outcome: it includes undiagnosed people
-# whose HbA1c is below 7% (controlled_undiagnosed). controlled_treated
-# (any treatment and HbA1c < 7%) is the survey quantity closest to E.
+# measured, and glycaemic control at two thresholds, HbA1c < 7% (the REM
+# programme indicator) and < 8% (the WHO 2030 coverage target), each among
+# all with diabetes (unmeasured counted as not controlled), among the
+# diagnosed (the denominator of the WHO target) and among the measured.
+# "Controlled / all with diabetes" is a biological state, not a care
+# outcome: it includes undiagnosed people with low HbA1c
+# (controlled_undiagnosed). controlled_treated (any treatment and HbA1c
+# below the threshold) is the survey quantity closest to E. Suffix "_8"
+# marks the < 8% threshold.
 estimate_ens_cascade <- function(ens) {
   des <- ens_design(ens)
   des <- subset(des, !is.na(fpg_or_dx) & fpg_or_dx == 1)
   des <- stats::update(des,
                        hba1c_measured = as.numeric(!is.na(hba1c)),
                        controlled = as.numeric(!is.na(hba1c) & hba1c < 7),
+                       controlled_8 = as.numeric(!is.na(hba1c) & hba1c < 8),
                        aware = as.numeric(dx), medicated_n = as.numeric(medicated),
                        treated_any_n = as.numeric(treated_any))
   des <- stats::update(des,
                        controlled_undiagnosed = as.numeric(controlled == 1 & aware == 0),
-                       controlled_treated = as.numeric(controlled == 1 & treated_any_n == 1))
+                       controlled_treated = as.numeric(controlled == 1 & treated_any_n == 1),
+                       controlled_undiagnosed_8 = as.numeric(controlled_8 == 1 & aware == 0),
+                       controlled_treated_8 = as.numeric(controlled_8 == 1 & treated_any_n == 1))
   f <- ~aware + medicated_n + treated_any_n + hba1c_measured + controlled +
-    controlled_undiagnosed + controlled_treated
+    controlled_undiagnosed + controlled_treated + controlled_8 + controlled_undiagnosed_8 + controlled_treated_8
   one <- function(des, group) {
     e <- survey::svymean(f, des)
-    m <- survey::svymean(~controlled, subset(des, hba1c_measured == 1))
+    m <- survey::svymean(~controlled + controlled_8, subset(des, hba1c_measured == 1))
+    a <- survey::svymean(~controlled + controlled_8, subset(des, aware == 1))
     data.frame(group = group, n = nrow(des$variables),
                indicator = c("aware", "medicated", "treated_any", "hba1c_measured", "controlled_all",
-                             "controlled_undiagnosed", "controlled_treated", "controlled_among_measured"),
-               estimate = c(unname(stats::coef(e)), unname(stats::coef(m))),
-               se = c(unname(survey::SE(e)), unname(survey::SE(m))), stringsAsFactors = FALSE)
+                             "controlled_undiagnosed", "controlled_treated", "controlled_all_8",
+                             "controlled_undiagnosed_8", "controlled_treated_8",
+                             "controlled_among_measured", "controlled_among_measured_8",
+                             "controlled_among_diagnosed", "controlled_among_diagnosed_8"),
+               estimate = c(unname(stats::coef(e)), unname(stats::coef(m)), unname(stats::coef(a))),
+               se = c(unname(survey::SE(e)), unname(survey::SE(m)), unname(survey::SE(a))),
+               stringsAsFactors = FALSE)
   }
   out <- one(des, "All")
   for (g in c("FONASA", "ISAPRE")) out <- rbind(out, one(subset(des, insurance == g), g))
