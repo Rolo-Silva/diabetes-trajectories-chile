@@ -633,10 +633,10 @@ list(
          values = if (all(is.na(h))) NULL else table(h, useNA = "ifany"),
          crude_15_79 = attr(ens_prevalence_2017, "crude"))
   }),
-  tar_target(ens_ci, ens_ci_factors(ens_prevalence_2017, ens_2010_report)),
   tar_target(prevalence_by_year,
              interpolate_prevalence(ens_prevalence, effcov_years, ens_definitions,
-                                    ci_factors = if (ens_definitions == "fpg_or_dx") ens_ci),
+                                    ci_factors = if (ens_definitions %in% c("fpg_or_dx", "fpg_or_dx_fast8"))
+                                      ens_ci_factors(ens_prevalence_2017, ens_2010_report, ens_definitions)),
              pattern = map(ens_definitions)),
 
   tar_target(ine_population, {
@@ -734,6 +734,15 @@ list(
   tar_target(joint_bootstrap_servicio_summary,
              summarise_bootstrap_joint(joint_bootstrap_servicio,
                                        Filter(function(j) identical(j$spec, "servicio"), joint_trajectories)[[1]])),
+  # Same bootstrap for the fit without comunas where C > 1 (2026-12-18:
+  # every Table 3 estimate shows a 95% interval)
+  tar_target(joint_bootstrap_exclude,
+             bootstrap_joint(Filter(function(j) identical(j$spec, "exclude_over_need"), joint_trajectories)[[1]],
+                             seeds = (boot_batches - 1L) * 10L + 1:10),
+             pattern = map(boot_batches)),
+  tar_target(joint_bootstrap_exclude_summary,
+             summarise_bootstrap_joint(joint_bootstrap_exclude,
+                                       Filter(function(j) identical(j$spec, "exclude_over_need"), joint_trajectories)[[1]])),
   tar_target(q_families, c("nbinom_rate", "binomial_log", "betabinomial_logit", "binomial_logit")),
   tar_target(q_family_sensitivity,
              fit_q_family_sensitivity(comuna_performance,
@@ -754,7 +763,9 @@ list(
            "outputs/phc_performance/joint_bootstrap_servicio_replicates.csv",
            "outputs/phc_performance/panel_absent_comunas.csv",
            "outputs/phc_performance/panel_missing_comuna_years.csv",
-           "outputs/phc_performance/panel_june_cuts.csv")
+           "outputs/phc_performance/panel_june_cuts.csv",
+           "outputs/phc_performance/joint_bootstrap_exclude_summary.csv",
+           "outputs/phc_performance/joint_bootstrap_exclude_replicates.csv")
     utils::write.csv(comuna_performance, f[1], row.names = FALSE)
     utils::write.csv(effective_change_2014_2025$comuna, f[2], row.names = FALSE)
     utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
@@ -768,6 +779,8 @@ list(
     utils::write.csv(effcov_panel$absent, f[11], row.names = FALSE)
     utils::write.csv(effcov_panel$missing_years, f[12], row.names = FALSE)
     utils::write.csv(if (is.null(effcov_panel$june)) data.frame() else effcov_panel$june, f[13], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_exclude_summary, f[14], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_exclude, f[15], row.names = FALSE)
     f
   }, format = "file"),
 
@@ -778,7 +791,10 @@ list(
                change_list = list(effective_change_2014_2019, effective_change_2014_2025),
                joint_summary = joint_trajectories_summary,
                joint_primary = Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
-               comuna_names = unique(comuna_performance[c("id_comuna", "comuna")])
+               comuna_names = unique(comuna_performance[c("id_comuna", "comuna")]),
+               boot_summaries = list(primary = joint_bootstrap_summary,
+                                     exclude_over_need = joint_bootstrap_exclude_summary,
+                                     servicio = joint_bootstrap_servicio_summary)
              ),
              format = "file")
   ), packages = effcov_packages),

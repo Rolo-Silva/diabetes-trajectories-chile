@@ -296,8 +296,11 @@ read_ens_2010_report <- function(path) {
 
 # ens_ci_factors(): crude 15-79 (2017 microdata) and 15+ (2010 report) 95%
 # CI bounds relative to the crude estimate, for the ci_low/ci_high scenarios.
-ens_ci_factors <- function(prev2017, report2010) {
-  cr <- attr(prev2017, "crude")[, "fpg_or_dx"]
+ens_ci_factors <- function(prev2017, report2010, definition = "fpg_or_dx") {
+  # 2010: the published CI of the report (same for both definitions, since
+  # the 2009-10 tables already required >= 8 h fasting); 2017: the crude
+  # microdata CI of `definition`
+  cr <- attr(prev2017, "crude")[, definition]
   t10 <- report2010$cascade
   t10 <- t10[t10$table == "prevalence" & t10$sex == "both", ]
   data.frame(wave_year = c(2010, 2017),
