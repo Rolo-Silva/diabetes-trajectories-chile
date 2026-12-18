@@ -1,0 +1,16 @@
+# ENS 2009-10 published results (MINSAL), definition "glicemia de ayuno >= 126 mg/dl o autorreporte de diagnostico medico de diabetes", excluding diagnosis only in pregnancy (= fpg_or_dx).
+# Source: Encuesta Nacional de Salud Chile 2009-2010, Tabla V.2.4.6 (prevalence by age and sex) and Tabla V.2.4.10 (awareness, treatment, control HbA1c < 7%); copy in data/sources/ens_2009_2010_report_part1.txt.
+# Percent with 95% CI as published. Control: n = 447 of 504 people with diabetes, i.e. among those with an HbA1c result. Treatment: any, pharmacological or not. Age group 65+ (published ">= 65") is applied to ages 65-79.
+table,sex,age_lower,age_upper,indicator,n,estimate,lower,upper
+prevalence,men,15,24,fpg_or_dx,301,0.2,0.0,0.8
+prevalence,women,15,24,fpg_or_dx,383,0.6,0.2,2.2
+prevalence,men,25,44,fpg_or_dx,611,2.9,1.4,5.7
+prevalence,women,25,44,fpg_or_dx,945,4.7,2.7,7.9
+prevalence,men,45,64,fpg_or_dx,625,14.4,10.7,19.1
+prevalence,women,45,64,fpg_or_dx,916,19.3,15.1,24.4
+prevalence,men,65,79,fpg_or_dx,337,29.9,20.4,41.6
+prevalence,women,65,79,fpg_or_dx,538,22.8,17.9,28.6
+prevalence,both,15,120,fpg_or_dx,4656,9.4,8.1,10.9
+cascade,both,15,120,aware,504,78.49,72.0,83.8
+cascade,both,15,120,treated_any,508,52.05,44.5,59.5
+cascade,both,15,120,controlled_among_measured,447,34.32,27.7,41.7

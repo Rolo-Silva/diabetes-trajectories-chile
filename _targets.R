@@ -38,6 +38,11 @@ tar_option_set(
   seed = 20261209
 )
 
+# Packages for the effective-coverage and primary care performance targets
+# (sections 2, 19, 20). Set per target with tar_option_with() so that these
+# targets run without the chapter 1 modelling packages (lcmm, LCTMtools...).
+effcov_packages <- c("dplyr", "tidyr", "readxl", "stringi", "survey", "haven", "glmmTMB", "splines", "ggplot2")
+
 # Source all function files in R/
 tar_source("R")
 
@@ -51,6 +56,13 @@ lcmm_variant_setting <- function() {
   unique(unlist(lapply(x, function(v) if (v %in% names(lcmm_tiers)) lcmm_tiers[[v]] else v)))
 }
 study_years   <- 2011:2023
+effcov_years  <- 2011:2025   # effective coverage context (R/13): latest REM year held
+
+# Effective coverage inputs (local copies, RUNNING.md section 7)
+ens_2016_file <- Sys.getenv("ENS_2016_FILE", "")         # ENS 2016-17 .sav
+ine_file      <- Sys.getenv("INE_POPULATION_FILE", "")   # INE base 2017, comuna x sex x 5-year group
+ine_2024_file <- Sys.getenv("INE_2024_FILE", "")         # INE base 2024, national (optional)
+fonasa_file   <- Sys.getenv("FONASA_FILE", "")           # optional
 
 list(
 
@@ -69,6 +81,7 @@ list(
   # 2. DPA2018 lookup table (in the repository)
   # -------------------------------------------------------------------------
 
+  tar_option_with(list(
   tar_target(dpa2018_file, "DPA2018.xls", format = "file"),
 
   tar_target(dpa2018,
@@ -93,7 +106,8 @@ list(
                ) |>
                dplyr::slice(-dplyr::n()) |>
                as.data.frame()
-  ),
+  )
+  ), packages = effcov_packages),
 
   # -------------------------------------------------------------------------
   # 3. Establishment rows -> cut selection -> comuna harmonisation
@@ -563,6 +577,241 @@ list(
 
   # Vermunt ML three-step, CR1 by Servicio (ported from scripts/review_02)
   tar_target(three_step_servicio, make_three_step(coverage_demographics_class)),
+
+  # -------------------------------------------------------------------------
+  # 19. Effective coverage of type 2 diabetes care, national and regional
+  #     (R/13; context for chapter 1, not a comuna analysis). REM 2011-2025.
+  #     Prevalence: ENS 2016-17 microdata (ENS_2016_FILE); 2010 wave from
+  #     the ENS 2009-10 report by sex and age (no 2009-10 microdata exist).
+  #     Population: INE base 2017 by region (INE_POPULATION_FILE, primary),
+  #     INE base 2024 national (INE_2024_FILE), optional FONASA share.
+  #     Decisions approved by Rolando 2026-12-11: fpg_or_dx primary, INE
+  #     total primary, linear 2010-2017 then flat, ages 15-79.
+  # -------------------------------------------------------------------------
+
+  tar_option_with(list(
+  tar_target(rem_p4_manifest_effcov, {
+    if (!nzchar(rem_dir)) stop("Set REM_DIR to the SERIES REM folder (see RUNNING.md)", call. = FALSE)
+    rem_p4_files(rem_dir, effcov_years)
+  }),
+  tar_target(rem_p4_paths_effcov, rem_p4_manifest_effcov$full_path, format = "file"),
+  # December cut (June where December holds < half of June's establishments)
+  tar_target(p4_cut_effcov, {
+    force(rem_p4_paths_effcov)
+    select_cut(build_p4_establishments(rem_p4_manifest_effcov))
+  }),
+  tar_target(p4_june_effcov, attr(p4_cut_effcov, "june_substitutions")),
+  tar_target(p4_est_effcov, harmonise_comuna(p4_cut_effcov, dpa2018)),
+  tar_target(p4_region_cascade, make_p4_region_cascade(p4_est_effcov)),
+
+  tar_target(ens_published_file, "data/ens_published_prevalence.csv", format = "file"),
+  tar_target(ens_published, read_ens_published(ens_published_file)),
+  tar_target(ens_2010_report_file, "data/ens_2010_report.csv", format = "file"),
+  tar_target(ens_2010_report, read_ens_2010_report(ens_2010_report_file)),
+  tar_target(ens_2016_path, {
+    if (!nzchar(ens_2016_file)) stop("Set ENS_2016_FILE (RUNNING.md section 7)", call. = FALSE)
+    ens_2016_file
+  }, format = "file"),
+  tar_target(ens_2016, read_ens_2017(ens_2016_path)),
+  tar_target(ens_prevalence_2017, estimate_ens_prevalence(ens_2016, 2017)),
+  tar_target(ens_cascade_2017, estimate_ens_cascade(ens_2016)),
+  # Waves by definition: fpg_or_dx = 2017 microdata + 2010 report by sex x
+  # age (primary); official = 2016-17 first-results figures, both waves,
+  # both sexes (sensitivity).
+  tar_target(ens_prevalence,
+             rbind(ens_prevalence_2017,
+                   ens_2010_report$prevalence,
+                   transform(ens_published, se = NA_real_, n = NA_real_)[names(ens_prevalence_2017)])),
+  # fpg_or_dx_fast8 (sensitivity, Rolando 2026-12-18): 2017 glucose counted
+  # only after >= 8 h fasting, as in the 2009-10 tables; present only when
+  # the fasting variable is found (ens_fasting_check).
+  tar_target(ens_definitions, c(intersect(c("fpg_or_dx", "fpg_or_dx_fast8"), unique(ens_prevalence_2017$definition)), "official")),
+  tar_target(ens_fasting_check, {
+    v <- attr(ens_2016, "fasting_variable")
+    h <- ens_2016$fasting_hours
+    list(variable = v, candidates = attr(ens_2016, "fasting_candidates"),
+         values = if (all(is.na(h))) NULL else table(h, useNA = "ifany"),
+         crude_15_79 = attr(ens_prevalence_2017, "crude"))
+  }),
+  tar_target(prevalence_by_year,
+             interpolate_prevalence(ens_prevalence, effcov_years, ens_definitions,
+                                    ci_factors = if (ens_definitions %in% c("fpg_or_dx", "fpg_or_dx_fast8"))
+                                      ens_ci_factors(ens_prevalence_2017, ens_2010_report, ens_definitions)),
+             pattern = map(ens_definitions)),
+
+  tar_target(ine_population, {
+    if (!nzchar(ine_file)) stop("Set INE_POPULATION_FILE (RUNNING.md section 7)", call. = FALSE)
+    read_ine_population(ine_file, dpa2018, effcov_years[effcov_years >= first_year_age_bands])
+  }),
+  tar_target(fonasa_population, {
+    if (!nzchar(fonasa_file)) return(NULL)
+    apply_fonasa_share(ine_population, utils::read.csv(fonasa_file, colClasses = c(id_region = "character")))
+  }),
+
+  tar_target(ine_population_2024, {
+    if (!nzchar(ine_2024_file)) return(NULL)
+    read_ine_national_2024(ine_2024_file, effcov_years[effcov_years >= first_year_age_bands])
+  }),
+
+  # One row per region (and Chile) x year x prevalence scenario x
+  # definition x population source (INE base 2017 by region [primary]; INE
+  # base 2024 national; FONASA when given).
+  tar_target(effective_coverage, {
+    pops <- list(ine_base2017 = ine_population, ine_base2024_national = ine_population_2024,
+                 fonasa = fonasa_population)
+    pops <- pops[!vapply(pops, is.null, logical(1))]
+    do.call(rbind, lapply(names(pops), function(nm)
+      make_effective_coverage(p4_region_cascade, prevalence_by_year, pops[[nm]], nm)))
+  }),
+  tar_target(ens_effcov_files, {
+    dir.create("outputs/effective_coverage", recursive = TRUE, showWarnings = FALSE)
+    f <- c("outputs/effective_coverage/ens_prevalence.csv", "outputs/effective_coverage/ens_cascade_2017.csv")
+    utils::write.csv(ens_prevalence, f[1], row.names = FALSE)
+    utils::write.csv(ens_cascade_2017, f[2], row.names = FALSE)
+    f
+  }, format = "file"),
+  tar_target(effective_coverage_file, {
+    path <- "outputs/effective_coverage/effective_coverage_region_year.csv"
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    utils::write.csv(effective_coverage, path, row.names = FALSE)
+    path
+  }, format = "file"),
+  tar_target(p4_region_totals_file, {
+    path <- "outputs/effective_coverage/p4_region_totals.csv"
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    utils::write.csv(p4_region_cascade$totals, path, row.names = FALSE)
+    path
+  }, format = "file"),
+
+  # -------------------------------------------------------------------------
+  # 20. Primary care performance by comuna and contribution to effective
+  #     coverage (R/14). Ages 15-79, 2014-2025. Need is indirect (national
+  #     ENS sex x age prevalence x INE base 2017 comuna population).
+  #     Decisions approved by Rolando 2026-12-13 (docs/phc_performance_plan.md).
+  # -------------------------------------------------------------------------
+
+  tar_target(comuna_cascade, make_comuna_cascade(p4_est_effcov)),
+  # Panel completeness: absent comunas, missing comuna-years, June cuts (2026-12-18)
+  tar_target(effcov_panel, effcov_panel_report(comuna_cascade, p4_est_effcov, dpa2018, p4_june_effcov)),
+  tar_target(ine_comuna_population, {
+    if (!nzchar(ine_file)) stop("Set INE_POPULATION_FILE (RUNNING.md section 7)", call. = FALSE)
+    read_ine_comuna_population(ine_file, dpa2018, effcov_years[effcov_years >= first_year_age_bands])
+  }),
+  tar_target(comuna_performance,
+             make_comuna_performance(comuna_cascade,
+                                     prevalence_by_year[prevalence_by_year$year >= first_year_age_bands, ],
+                                     ine_comuna_population)),
+  tar_target(effective_change_2014_2025, decompose_effective_change(comuna_performance, 2014, 2025)),
+  tar_target(effective_change_2014_2019, decompose_effective_change(comuna_performance, 2014, 2019)),
+  tar_target(joint_specs, joint_trajectory_specs()),
+  tar_target(joint_trajectories, {
+    j <- fit_joint_trajectories(comuna_performance, scenario = joint_specs$scenario,
+                                definition = joint_specs$definition,
+                                exclude_over_need = joint_specs$exclude_over_need, level = joint_specs$level)
+    j$spec <- joint_specs$spec
+    j
+  }, pattern = map(joint_specs), iteration = "list"),
+  tar_target(joint_trajectories_summary, summarise_joint_trajectories(joint_trajectories)),
+  # Checks of the rate model for Q (approved by Rolando 2026-12-15): fitted
+  # Q bound in every comuna spec, and the variance partition with Q refitted
+  # as log-binomial (beta-binomial logit fallback) against a univariate rate refit.
+  tar_target(joint_q_bound, do.call(rbind, lapply(Filter(function(j) j$level == "comuna", joint_trajectories), check_q_bound))),
+  # Parametric bootstrap of the primary joint fit: 200 replicates, seeds
+  # 1-200, in 20 batches of 10 (approved by Rolando 2026-12-15).
+  tar_target(boot_batches, 1:20),
+  tar_target(joint_bootstrap,
+             bootstrap_joint(Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
+                             seeds = (boot_batches - 1L) * 10L + 1:10),
+             pattern = map(boot_batches)),
+  tar_target(joint_bootstrap_summary,
+             summarise_bootstrap_joint(joint_bootstrap,
+                                       Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]])),
+  # Same bootstrap for the 29-Servicio fit (2026-12-18)
+  tar_target(joint_bootstrap_servicio,
+             bootstrap_joint(Filter(function(j) identical(j$spec, "servicio"), joint_trajectories)[[1]],
+                             seeds = (boot_batches - 1L) * 10L + 1:10),
+             pattern = map(boot_batches)),
+  tar_target(joint_bootstrap_servicio_summary,
+             summarise_bootstrap_joint(joint_bootstrap_servicio,
+                                       Filter(function(j) identical(j$spec, "servicio"), joint_trajectories)[[1]])),
+  # Same bootstrap for the fit without comunas where C > 1 (2026-12-18:
+  # every Table 3 estimate shows a 95% interval)
+  tar_target(joint_bootstrap_exclude,
+             bootstrap_joint(Filter(function(j) identical(j$spec, "exclude_over_need"), joint_trajectories)[[1]],
+                             seeds = (boot_batches - 1L) * 10L + 1:10),
+             pattern = map(boot_batches)),
+  tar_target(joint_bootstrap_exclude_summary,
+             summarise_bootstrap_joint(joint_bootstrap_exclude,
+                                       Filter(function(j) identical(j$spec, "exclude_over_need"), joint_trajectories)[[1]])),
+  tar_target(q_families, c("nbinom_rate", "binomial_log", "betabinomial_logit", "binomial_logit")),
+  tar_target(q_family_sensitivity,
+             fit_q_family_sensitivity(comuna_performance,
+                                      Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
+                                      family = q_families),
+             pattern = map(q_families)),
+  # Bootstrap of the beta-binomial Q refit, 200 replicates (approved by
+  # Rolando 2026-12-18)
+  tar_target(q_family_bootstrap,
+             bootstrap_q_family(comuna_performance,
+                                Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
+                                seeds = (boot_batches - 1L) * 10L + 1:10),
+             pattern = map(boot_batches)),
+  tar_target(q_family_bootstrap_summary,
+             summarise_bootstrap_q_family(q_family_bootstrap,
+                                          q_family_sensitivity[q_family_sensitivity$family == "betabinomial_logit", ])),
+  tar_target(phc_performance_files, {
+    dir.create("outputs/phc_performance", recursive = TRUE, showWarnings = FALSE)
+    f <- c("outputs/phc_performance/comuna_performance.csv",
+           "outputs/phc_performance/effective_change_2014_2025_comuna.csv",
+           "outputs/phc_performance/effective_change_national.csv",
+           "outputs/phc_performance/joint_trajectories_variance.csv",
+           "outputs/phc_performance/joint_q_bound.csv",
+           "outputs/phc_performance/q_family_sensitivity.csv",
+           "outputs/phc_performance/joint_bootstrap_summary.csv",
+           "outputs/phc_performance/joint_bootstrap_replicates.csv",
+           "outputs/phc_performance/joint_bootstrap_servicio_summary.csv",
+           "outputs/phc_performance/joint_bootstrap_servicio_replicates.csv",
+           "outputs/phc_performance/panel_absent_comunas.csv",
+           "outputs/phc_performance/panel_missing_comuna_years.csv",
+           "outputs/phc_performance/panel_june_cuts.csv",
+           "outputs/phc_performance/joint_bootstrap_exclude_summary.csv",
+           "outputs/phc_performance/joint_bootstrap_exclude_replicates.csv",
+           "outputs/phc_performance/q_family_bootstrap_summary.csv",
+           "outputs/phc_performance/q_family_bootstrap_replicates.csv")
+    utils::write.csv(comuna_performance, f[1], row.names = FALSE)
+    utils::write.csv(effective_change_2014_2025$comuna, f[2], row.names = FALSE)
+    utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
+    utils::write.csv(joint_trajectories_summary, f[4], row.names = FALSE)
+    utils::write.csv(joint_q_bound, f[5], row.names = FALSE)
+    utils::write.csv(q_family_sensitivity, f[6], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_summary, f[7], row.names = FALSE)
+    utils::write.csv(joint_bootstrap, f[8], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_servicio_summary, f[9], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_servicio, f[10], row.names = FALSE)
+    utils::write.csv(effcov_panel$absent, f[11], row.names = FALSE)
+    utils::write.csv(effcov_panel$missing_years, f[12], row.names = FALSE)
+    utils::write.csv(if (is.null(effcov_panel$june)) data.frame() else effcov_panel$june, f[13], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_exclude_summary, f[14], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_exclude, f[15], row.names = FALSE)
+    utils::write.csv(q_family_bootstrap_summary, f[16], row.names = FALSE)
+    utils::write.csv(q_family_bootstrap, f[17], row.names = FALSE)
+    f
+  }, format = "file"),
+
+  # Tables 1-3 and Figures 1-3 (R/15) in outputs/effcov_paper/
+  tar_target(effcov_paper_files,
+             effcov_write_outputs(
+               ec = effective_coverage,
+               change_list = list(effective_change_2014_2019, effective_change_2014_2025),
+               joint_summary = joint_trajectories_summary,
+               joint_primary = Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
+               comuna_names = unique(comuna_performance[c("id_comuna", "comuna")]),
+               boot_summaries = list(primary = joint_bootstrap_summary,
+                                     exclude_over_need = joint_bootstrap_exclude_summary,
+                                     servicio = joint_bootstrap_servicio_summary)
+             ),
+             format = "file")
+  ), packages = effcov_packages),
 
   tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),
   tar_target(

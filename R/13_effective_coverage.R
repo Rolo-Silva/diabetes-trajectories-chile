@@ -1,0 +1,499 @@
+# R/13_effective_coverage.R
+# -------------------------------------------------------------------------
+# Effective coverage of type 2 diabetes care, national and regional, as
+# context for chapter 1. Not computed below region: the ENS is not
+# representative for Servicios or comunas.
+#
+#   effective coverage = people with diabetes at HbA1c target in the public
+#                        programme (REM P4, December cut) / estimated people
+#                        with diabetes (ENS prevalence x population)
+#
+# Cascade per region and year (ages 15-79, 2014 onwards):
+#   need        estimated people with diabetes (ENS age-sex prevalence x
+#               population, INE total or FONASA beneficiaries)
+#   in_care     people with diabetes under control in the PSCV (P4150602)
+#   controlled  in_care with HbA1c < 7% (P4180300, ages 15-79)
+#
+# Ages 15-79 are the primary scope: from 2017 the HbA1c < 7% row excludes
+# people aged 80+ (who move to P4200200, HbA1c < 8%), and the age columns
+# exist only from 2014. 2011-2013 use all ages (flagged). A secondary
+# all-ages "programme target" numerator (< 7%, and < 8% at 80+ from 2017)
+# is also kept.
+#
+# Inputs other than REM (local copies; see RUNNING.md, section 7):
+#   - ENS 2016-17 microdata (.sav, epi.minsal.cl); ENS 2009-10 published
+#     report tables by sex and age (data/ens_2010_report.csv; no microdata)
+#   - INE estimates and projections base 2017 by comuna, sex and five-year
+#     age group, 2002-2035 (primary); INE base 2024, national by single age
+#     (sensitivity)
+#   - optional: FONASA beneficiaries by region, sex and age group
+#
+# Functions:
+#   - p4_age_columns()             age-band columns of P4 (2014 onwards)
+#   - make_p4_region_cascade()     REM numerators by region x year x band
+#   - read_ens_published()         published ENS age-group prevalence
+#   - read_ens_2017()              ENS 2016-17 microdata, harmonised
+#   - estimate_ens_prevalence()    age-sex prevalence from ENS microdata
+#   - estimate_ens_cascade()       ENS care cascade (aware, treated, HbA1c)
+#   - read_ens_2010_report()       ENS 2009-10 published sex x age figures
+#   - interpolate_prevalence()     prevalence for each year (scenarios)
+#   - read_ine_population()        INE base 2017, region x year x band
+#   - read_ine_national_2024()     INE base 2024, national x year x band
+#   - make_effective_coverage()    cascade and coverage, national + region
+# -------------------------------------------------------------------------
+
+
+# -------------------------------------------------------------------------
+# p4_age_columns()
+# P4 age bands 2014 onwards: cols 4-31 are 14 five-year bands from 15-19 to
+# 80+, men in even and women in odd columns (col04 men 15-19, col05 women
+# 15-19, ..., col30 men 80+, col31 women 80+). Checked: the bands sum to
+# col01; P4200200 (HbA1c < 8%, 80+) has its counts only in cols 30-31.
+# -------------------------------------------------------------------------
+
+p4_age_columns <- function() {
+  lower <- seq(15, 80, by = 5)
+  data.frame(
+    col   = sprintf("col%02d", 4:31),
+    sex   = rep(c("men", "women"), times = length(lower)),
+    age_lower = rep(lower, each = 2),
+    stringsAsFactors = FALSE
+  )
+}
+
+
+# -------------------------------------------------------------------------
+# make_p4_region_cascade()
+# Sums establishment rows (after select_cut and harmonise_comuna) to region
+# x year x sex x five-year band (2014 onwards) and to region x year totals.
+# Returns a list:
+#   bands   region x year x sex x age_lower: in_care, controlled (< 7%)
+#   totals  region x year: in_care_all_ages, controlled_lt7_all_ages,
+#           controlled_lt8_80plus, controlled_programme_all_ages
+# -------------------------------------------------------------------------
+
+make_p4_region_cascade <- function(est) {
+  cd <- rem_p4_codes
+  est <- est[est$code %in% cd[c("registrations", "hba1c_below_7", "hba1c_below_8")], ]
+  est$measure <- names(cd)[match(est$code, cd)]
+
+  tot <- stats::aggregate(col01 ~ year + id_region + region + measure, data = est, FUN = sum)
+  tot <- stats::reshape(tot, idvar = c("year", "id_region", "region"), timevar = "measure", direction = "wide")
+  names(tot) <- sub("^col01\\.", "", names(tot))
+  for (m in c("registrations", "hba1c_below_7", "hba1c_below_8")) if (!m %in% names(tot)) tot[[m]] <- NA_real_
+  tot$hba1c_below_8[is.na(tot$hba1c_below_8) & tot$year >= 2017] <- 0
+  totals <- data.frame(
+    year = tot$year, id_region = tot$id_region, region = tot$region,
+    in_care_all_ages = tot$registrations,
+    controlled_lt7_all_ages = tot$hba1c_below_7,
+    controlled_lt8_80plus = ifelse(tot$year >= 2017, tot$hba1c_below_8, NA_real_),
+    # programme target: < 7% at all ages before 2017; < 7% under 80 plus
+    # < 8% at 80+ from 2017
+    controlled_programme_all_ages = ifelse(tot$year >= 2017, tot$hba1c_below_7 + tot$hba1c_below_8, tot$hba1c_below_7),
+    stringsAsFactors = FALSE
+  )
+
+  ac <- p4_age_columns()
+  ac <- ac[ac$age_lower < 80, ]
+  b <- est[est$year >= first_year_age_bands & est$measure %in% c("registrations", "hba1c_below_7"), ]
+  long <- do.call(rbind, lapply(seq_len(nrow(ac)), function(i) {
+    data.frame(year = b$year, id_region = b$id_region, region = b$region, measure = b$measure,
+               sex = ac$sex[i], age_lower = ac$age_lower[i], n = b[[ac$col[i]]], stringsAsFactors = FALSE)
+  }))
+  bands <- stats::aggregate(n ~ year + id_region + region + measure + sex + age_lower, data = long, FUN = sum)
+  bands <- stats::reshape(bands, idvar = c("year", "id_region", "region", "sex", "age_lower"),
+                          timevar = "measure", direction = "wide")
+  names(bands) <- sub("^n\\.", "", names(bands))
+  bands <- data.frame(bands[c("year", "id_region", "region", "sex", "age_lower")],
+                      in_care = bands$registrations, controlled = bands$hba1c_below_7)
+  bands$controlled[is.na(bands$controlled)] <- 0
+
+  list(
+    bands  = bands[order(bands$year, bands$id_region, bands$sex, bands$age_lower), ],
+    totals = totals[order(totals$year, totals$id_region), ]
+  )
+}
+
+
+# -------------------------------------------------------------------------
+# Prevalence
+# Two ENS waves: 2009-10 (fieldwork Oct 2009 - Sep 2010) and 2016-17
+# (Aug 2016 - Mar 2017), placed at 2010 and 2017 for interpolation.
+# Age groups 15-24, 25-44, 45-64, 65-79: they nest the REM and INE
+# five-year bands, and finer ENS cells are too small.
+# -------------------------------------------------------------------------
+
+ens_age_groups <- c(15, 25, 45, 65, 80)
+
+# read_ens_published(): official age-group figures, both sexes pooled
+# (ENS 2016-17 first results, MINSAL Nov 2017, with ENS 2009-10 recomputed
+# by MINSAL with the same definition). The official 12.3% (ages 15+) is
+# reproduced within 0.4 points by fpg_or_dx in the microdata (11.9%, 12.7%
+# counting diagnosis only in pregnancy). Stored as definition "official".
+read_ens_published <- function(path) {
+  x <- utils::read.csv(path, stringsAsFactors = FALSE, comment.char = "#")
+  need <- c("wave_year", "age_lower", "age_upper", "sex", "definition", "prevalence", "source")
+  miss <- setdiff(need, names(x))
+  if (length(miss)) stop(path, ": missing columns ", paste(miss, collapse = ", "), call. = FALSE)
+  x
+}
+
+# read_ens_2017(): ENS 2016-17 microdata (.sav), variables named as in the
+# MINSAL codebook (Libro de Codigos F1/F2) and database manual:
+#   Edad, Sexo (1 men, 2 women); Glucosa (fasting plasma glucose, mg/dl);
+#   aux_Hemoglobina_A1C (numeric HbA1c %, ">14.7" stored as 14.7; measured
+#   in people with self-reported diagnosis or capillary glucose >= 100);
+#   di3 (ever told diabetes by a health professional; 1 yes); di4 (women:
+#   only during pregnancy; 1 yes); di7_1 (treatment: medicines, 1);
+#   di7_2 (insulin, 2); di7_3 (treatment without medicines, 3); as5_1 (health insurance, household roster line 1,
+#   read as the respondent: 1-5 FONASA, 6 armed forces, 7 ISAPRE, 8 none,
+#   9 other); design Conglomerado, Estrato.
+# Weight: Fexp_F1F2EX1p_Corr, the manual's weight for questionnaire F1
+# crossed with laboratory exam Ex1 (Glucosa, Hemoglobina_A1C).
+# Fasting hours before the blood draw: the variable is taken from
+# ENS_FASTING_VAR when set, otherwise the one column whose name or label
+# mentions fasting ("ayun"). With none or several, fasting is NA (the
+# fasting sensitivity is then skipped) and the candidates are kept in
+# attr(, "fasting_candidates").
+find_ens_fasting_var <- function(path, var = Sys.getenv("ENS_FASTING_VAR")) {
+  meta <- haven::read_sav(path, n_max = 0)
+  lab <- vapply(meta, function(x) { l <- attr(x, "label"); if (is.null(l)) "" else as.character(l) }, "")
+  cand <- names(meta)[grepl("ayun", names(meta), ignore.case = TRUE) | grepl("ayun", lab, ignore.case = TRUE)]
+  cands <- data.frame(variable = cand, label = lab[cand], stringsAsFactors = FALSE)
+  # Horas_ayuno (hours of fasting) is the variable the official DMTayuno uses
+  # (glucose counted only with >= 8 h fasting); ENS_FASTING_VAR overrides it.
+  chosen <- if (nzchar(var)) var else if ("Horas_ayuno" %in% cand) "Horas_ayuno" else
+    if (length(cand) == 1) cand else NA_character_
+  if (!is.na(chosen) && !chosen %in% names(meta)) stop("ENS_FASTING_VAR '", chosen, "' is not in the file", call. = FALSE)
+  list(variable = chosen, candidates = cands)
+}
+
+read_ens_2017 <- function(path) {
+  vars <- c("Edad", "Sexo", "Glucosa", "aux_Hemoglobina_A1C", "di3", "di4", "di7_1", "di7_2", "di7_3",
+            "as5_1", "Region", "Conglomerado", "Estrato", "Fexp_F1F2EX1p_Corr")
+  fv <- find_ens_fasting_var(path)
+  if (!is.na(fv$variable)) vars <- c(vars, fv$variable)
+  d <- haven::read_sav(path, col_select = dplyr::all_of(vars))
+  d <- as.data.frame(lapply(d, function(x) as.numeric(haven::zap_labels(x))))
+  dx <- d$di3 %in% 1 & !(d$di4 %in% 1)
+  data.frame(
+    age = d$Edad, sex = ifelse(d$Sexo == 1, "men", "women"),
+    fpg = d$Glucosa, hba1c = d$aux_Hemoglobina_A1C,
+    dx = dx,
+    medicated = dx & (d$di7_1 %in% 1 | d$di7_2 %in% 2),
+    treated_any = dx & (d$di7_1 %in% 1 | d$di7_2 %in% 2 | d$di7_3 %in% 3),
+    insurance = ifelse(d$as5_1 %in% 1:5, "FONASA", ifelse(d$as5_1 %in% 7, "ISAPRE", "Other or none")),
+    ens_region = d$Region,
+    weight = d$Fexp_F1F2EX1p_Corr, strata = d$Estrato, psu = d$Conglomerado,
+    fasting_hours = if (is.na(fv$variable)) NA_real_ else d[[fv$variable]],
+    stringsAsFactors = FALSE
+  ) |> structure(fasting_variable = fv$variable, fasting_candidates = fv$candidates)
+}
+
+# Analysis sample: lab weight present, ages 15-79; a person without a
+# glucose value counts for fpg_or_dx only if diagnosed (else NA, dropped).
+# Definition: fpg_or_dx (glucose >= 126 or diagnosis outside pregnancy).
+ens_design <- function(ens, age_min = 15, age_max = 79) {
+  d <- ens[!is.na(ens$weight) & ens$weight > 0 & ens$age >= age_min & ens$age <= age_max, ]
+  d$fpg_or_dx <- ifelse(d$dx, 1, as.numeric(d$fpg >= 126))                # NA only if no glucose and no diagnosis
+  # Sensitivity: glucose counts only after >= 8 h fasting (the ENS 2009-10
+  # rule); a non-diagnosed person without a valid fasting glucose is NA.
+  d$fpg_or_dx_fast8 <- ifelse(d$dx, 1, ifelse(!is.na(d$fasting_hours) & d$fasting_hours >= 8,
+                                               as.numeric(d$fpg >= 126), NA_real_))
+  d$age_lower <- ens_age_groups[findInterval(d$age, ens_age_groups)]
+  options(survey.lonely.psu = "adjust")
+  survey::svydesign(ids = ~psu, strata = ~strata, weights = ~weight, data = d, nest = TRUE)
+}
+
+estimate_ens_prevalence <- function(ens, wave_year) {
+  des <- ens_design(ens)
+  d <- des$variables
+  defs <- c("fpg_or_dx", if (any(!is.na(d$fasting_hours))) "fpg_or_dx_fast8")
+  out <- lapply(defs, function(def) {
+    e <- survey::svyby(stats::as.formula(paste0("~", def)), ~sex + age_lower, des, survey::svymean, na.rm = TRUE)
+    n <- stats::aggregate(stats::as.formula(paste(def, "~ sex + age_lower")), data = d[!is.na(d[[def]]), ], FUN = length)
+    data.frame(wave_year = wave_year, sex = e$sex, age_lower = e$age_lower,
+               age_upper = ens_age_groups[match(e$age_lower, ens_age_groups) + 1] - 1, definition = def,
+               prevalence = e[[def]], se = e$se,
+               n = n[[def]][match(paste(e$sex, e$age_lower), paste(n$sex, n$age_lower))],
+               source = paste("ENS", wave_year, "microdata"), stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, out)
+  # crude 15-79 totals, to check against the official figure
+  attr(out, "crude") <- sapply(defs, function(def) {
+    m <- survey::svymean(stats::as.formula(paste0("~", def)), des, na.rm = TRUE)
+    c(prevalence = unname(stats::coef(m)), se = unname(survey::SE(m)))
+  })
+  out
+}
+
+# estimate_ens_cascade(): among people with diabetes (fpg_or_dx), ages
+# 15-79, overall and by insurance: aware (diagnosis), medicated, HbA1c
+# measured, and glycaemic control at two thresholds, HbA1c < 7% (the REM
+# programme indicator) and < 8% (the WHO 2030 coverage target), each among
+# all with diabetes (unmeasured counted as not controlled), among the
+# diagnosed (the denominator of the WHO target) and among the measured.
+# "Controlled / all with diabetes" is a biological state, not a care
+# outcome: it includes undiagnosed people with low HbA1c
+# (controlled_undiagnosed). controlled_treated (any treatment and HbA1c
+# below the threshold) is the survey quantity closest to E. Suffix "_8"
+# marks the < 8% threshold.
+estimate_ens_cascade <- function(ens) {
+  des <- ens_design(ens)
+  des <- subset(des, !is.na(fpg_or_dx) & fpg_or_dx == 1)
+  des <- stats::update(des,
+                       hba1c_measured = as.numeric(!is.na(hba1c)),
+                       controlled = as.numeric(!is.na(hba1c) & hba1c < 7),
+                       controlled_8 = as.numeric(!is.na(hba1c) & hba1c < 8),
+                       aware = as.numeric(dx), medicated_n = as.numeric(medicated),
+                       treated_any_n = as.numeric(treated_any))
+  des <- stats::update(des,
+                       controlled_undiagnosed = as.numeric(controlled == 1 & aware == 0),
+                       controlled_treated = as.numeric(controlled == 1 & treated_any_n == 1),
+                       controlled_undiagnosed_8 = as.numeric(controlled_8 == 1 & aware == 0),
+                       controlled_treated_8 = as.numeric(controlled_8 == 1 & treated_any_n == 1))
+  f <- ~aware + medicated_n + treated_any_n + hba1c_measured + controlled +
+    controlled_undiagnosed + controlled_treated + controlled_8 + controlled_undiagnosed_8 + controlled_treated_8
+  one <- function(des, group) {
+    e <- survey::svymean(f, des)
+    m <- survey::svymean(~controlled + controlled_8, subset(des, hba1c_measured == 1))
+    a <- survey::svymean(~controlled + controlled_8, subset(des, aware == 1))
+    data.frame(group = group, n = nrow(des$variables),
+               indicator = c("aware", "medicated", "treated_any", "hba1c_measured", "controlled_all",
+                             "controlled_undiagnosed", "controlled_treated", "controlled_all_8",
+                             "controlled_undiagnosed_8", "controlled_treated_8",
+                             "controlled_among_measured", "controlled_among_measured_8",
+                             "controlled_among_diagnosed", "controlled_among_diagnosed_8"),
+               estimate = c(unname(stats::coef(e)), unname(stats::coef(m)), unname(stats::coef(a))),
+               se = c(unname(survey::SE(e)), unname(survey::SE(m)), unname(survey::SE(a))),
+               stringsAsFactors = FALSE)
+  }
+  out <- one(des, "All")
+  for (g in c("FONASA", "ISAPRE")) out <- rbind(out, one(subset(des, insurance == g), g))
+  out$lower <- pmax(out$estimate - 1.96 * out$se, 0)
+  out$upper <- pmin(out$estimate + 1.96 * out$se, 1)
+  out
+}
+
+# read_ens_2010_report(): ENS 2009-10 published prevalence by sex and age
+# group (Tabla V.2.4.6), same definition as fpg_or_dx (glucose >= 126 or
+# self-reported diagnosis outside pregnancy), and the published cascade
+# (Tabla V.2.4.10). No microdata exist locally; standard errors are
+# approximated from the published 95% CI as (upper - lower) / 3.92.
+read_ens_2010_report <- function(path) {
+  x <- utils::read.csv(path, stringsAsFactors = FALSE, comment.char = "#")
+  x[c("estimate", "lower", "upper")] <- x[c("estimate", "lower", "upper")] / 100
+  p <- x[x$table == "prevalence" & x$sex != "both", ]
+  list(
+    prevalence = do.call(rbind, lapply(c("fpg_or_dx", "fpg_or_dx_fast8"), function(def)
+      data.frame(wave_year = 2010, sex = p$sex, age_lower = p$age_lower, age_upper = p$age_upper,
+                 definition = def, prevalence = p$estimate, se = (p$upper - p$lower) / 3.92,
+                 n = p$n, source = "ENS 2009-10 report, Tabla V.2.4.6", stringsAsFactors = FALSE))),
+    cascade = x[x$table == "cascade" | x$sex == "both", ]
+  )
+}
+
+
+# ens_ci_factors(): crude 15-79 (2017 microdata) and 15+ (2010 report) 95%
+# CI bounds relative to the crude estimate, for the ci_low/ci_high scenarios.
+ens_ci_factors <- function(prev2017, report2010, definition = "fpg_or_dx") {
+  # 2010: the published CI of the report (same for both definitions, since
+  # the 2009-10 tables already required >= 8 h fasting); 2017: the crude
+  # microdata CI of `definition`
+  cr <- attr(prev2017, "crude")[, definition]
+  t10 <- report2010$cascade
+  t10 <- t10[t10$table == "prevalence" & t10$sex == "both", ]
+  data.frame(wave_year = c(2010, 2017),
+             low  = c(t10$lower / t10$estimate, 1 - 1.96 * cr[["se"]] / cr[["prevalence"]]),
+             high = c(t10$upper / t10$estimate, 1 + 1.96 * cr[["se"]] / cr[["prevalence"]]))
+}
+
+
+# -------------------------------------------------------------------------
+# interpolate_prevalence()
+# Prevalence for every year in `years`, per sex x age group. Scenarios:
+#   linear     linear between 2010 and 2017, constant outside   [primary]
+#   flat2017   2017 value for every year
+#   flat2010   2010 value for every year
+#   extrap     linear between 2010 and 2017, extrapolated after 2017
+#              with the same slope (bounded to [0, 1])
+#   ci_low / ci_high  linear, with every cell of a wave scaled by the ratio
+#              of that wave's crude 95% CI bound to its crude estimate
+#              (`ci_factors`: wave_year, low, high). Scaling the crude CI,
+#              not putting each cell at its own bound, avoids treating the
+#              cells as perfectly correlated.
+# With no 2010 row for a definition, only flat2017 is returned.
+# -------------------------------------------------------------------------
+
+interpolate_prevalence <- function(prev, years, definition, ci_factors = NULL, w1 = 2010, w2 = 2017) {
+  p <- prev[prev$definition == definition, ]
+  if (!nrow(p)) stop("No prevalence rows for definition ", definition, call. = FALSE)
+  if (any(p$sex == "both")) {
+    both <- p[p$sex == "both", ]
+    p <- rbind(p[p$sex != "both", ], transform(both, sex = "men"), transform(both, sex = "women"))
+  }
+  if (!"se" %in% names(p)) p$se <- NA_real_
+  key <- unique(p[c("sex", "age_lower", "age_upper")])
+  if (!any(p$wave_year == w1)) {
+    return(do.call(rbind, lapply(seq_len(nrow(key)), function(i) {
+      data.frame(year = years, sex = key$sex[i], age_lower = key$age_lower[i], age_upper = key$age_upper[i],
+                 scenario = "flat2017", definition = definition,
+                 prevalence = p$prevalence[p$sex == key$sex[i] & p$age_lower == key$age_lower[i] & p$wave_year == w2],
+                 stringsAsFactors = FALSE)
+    })))
+  }
+  scen <- c("linear", "flat2017", "flat2010", "extrap", if (!is.null(ci_factors)) c("ci_low", "ci_high"))
+  out <- list()
+  for (i in seq_len(nrow(key))) {
+    k <- p[p$sex == key$sex[i] & p$age_lower == key$age_lower[i], ]
+    a <- k$prevalence[k$wave_year == w1]; b <- k$prevalence[k$wave_year == w2]
+    if (length(a) != 1 || length(b) != 1) stop("Need one value per wave for ", key$sex[i], " ", key$age_lower[i], call. = FALSE)
+    for (s in scen) {
+      va <- a; vb <- b
+      if (s %in% c("ci_low", "ci_high")) {
+        col <- if (s == "ci_low") "low" else "high"
+        va <- a * ci_factors[[col]][ci_factors$wave_year == w1]
+        vb <- b * ci_factors[[col]][ci_factors$wave_year == w2]
+      }
+      t <- (years - w1) / (w2 - w1)
+      v <- switch(s,
+        linear = , ci_low = , ci_high = va + (vb - va) * pmin(pmax(t, 0), 1),
+        flat2017 = rep(b, length(years)),
+        flat2010 = rep(a, length(years)),
+        extrap   = a + (b - a) * pmax(t, 0)
+      )
+      out[[length(out) + 1]] <- data.frame(year = years, sex = key$sex[i], age_lower = key$age_lower[i],
+                                           age_upper = key$age_upper[i], scenario = s, definition = definition,
+                                           prevalence = pmin(pmax(v, 0), 1), stringsAsFactors = FALSE)
+    }
+  }
+  do.call(rbind, out)
+}
+
+
+# -------------------------------------------------------------------------
+# Population
+# read_ine_population(): INE estimates and projections base 2017, by comuna,
+# sex, urban/rural and five-year age group, 2002-2035 (columns Comuna,
+# "Sexo (1=Hombre 2=Mujer)", "Grupo edad", "Poblacion <year>"). Comunas are
+# mapped to 2018 regions with DPA2018. Returns region x year x sex x
+# age_lower (start of the five-year group; 80 = 80+).
+# read_ine_national_2024(): INE base 2024 (post-census 2024), national, by
+# single age and sex, population at 30 June; regrouped to five-year bands.
+# -------------------------------------------------------------------------
+
+ine_age_lower <- function(label) {
+  x <- tolower(stringi::stri_trans_general(label, "Latin-ASCII"))
+  as.integer(ifelse(grepl("^0 ano", x), "0", sub("^(de )?([0-9]+).*$", "\\2", x)))
+}
+
+read_ine_population <- function(path, dpa_data, years, sheet = 1) {
+  x <- as.data.frame(readxl::read_excel(path, sheet = sheet))
+  nm <- names(x)
+  plain <- tolower(stringi::stri_trans_general(nm, "Latin-ASCII"))
+  pop_cols <- nm[grepl("^poblacion ?[0-9]{4}$", plain)]
+  sex_col  <- nm[grepl("^sexo", plain)][1]
+  age_col  <- nm[grepl("^grupo edad$|^edad$", plain)][1]
+  com_col  <- nm[plain == "comuna"][1]
+  if (!length(pop_cols) || anyNA(c(sex_col, age_col, com_col))) {
+    stop(basename(path), ": expected columns Comuna, Sexo, Grupo edad, Poblacion <year>; found ",
+         paste(nm, collapse = ", "), call. = FALSE)
+  }
+  pop_years <- as.integer(sub(".*([0-9]{4})$", "\\1", plain[match(pop_cols, nm)]))
+  if (!all(years %in% pop_years)) stop("Population years missing: ", paste(setdiff(years, pop_years), collapse = ", "), call. = FALSE)
+  code <- sprintf("%05d", as.integer(x[[com_col]]))
+  map <- unique(rbind(
+    data.frame(code = sprintf("%05d", as.integer(dpa_data$id_comuna)), id_region = dpa_data$id_region2, region = dpa_data$region2),
+    data.frame(code = sprintf("%05d", as.integer(dpa_data$id_comuna2)), id_region = dpa_data$id_region2, region = dpa_data$region2)
+  ))
+  map <- map[!duplicated(map$code), ]
+  if (any(!code %in% map$code)) stop("Comuna codes not in DPA2018: ", paste(unique(code[!code %in% map$code]), collapse = ", "), call. = FALSE)
+  sex <- ifelse(as.integer(x[[sex_col]]) == 1L, "men", "women")
+  age <- ine_age_lower(x[[age_col]])
+  if (anyNA(age)) stop("Unreadable age groups: ", paste(unique(x[[age_col]][is.na(age)]), collapse = ", "), call. = FALSE)
+  long <- do.call(rbind, lapply(which(pop_years %in% years), function(j) {
+    data.frame(year = pop_years[j], id_region = map$id_region[match(code, map$code)],
+               region = map$region[match(code, map$code)], sex = sex,
+               age = age, population = as.numeric(x[[pop_cols[j]]]), stringsAsFactors = FALSE)
+  }))
+  stats::aggregate(population ~ year + id_region + region + sex + age, data = long, FUN = sum)
+}
+
+read_ine_national_2024 <- function(path, years) {
+  x <- as.data.frame(readxl::read_excel(path))
+  names(x) <- toupper(names(x))
+  d <- as.Date(x$FECHA, format = "%d/%m/%Y")
+  x <- x[!is.na(d) & format(d, "%d/%m") == "30/06" & as.integer(format(d, "%Y")) %in% years, ]
+  if (!nrow(x)) stop(basename(path), ": no 30 June rows for the requested years", call. = FALSE)
+  out <- data.frame(year = as.integer(substr(x$FECHA, nchar(x$FECHA) - 3, nchar(x$FECHA))),
+                    id_region = "00", region = "Chile",
+                    sex = ifelse(x$SEXO == "H", "men", "women"),
+                    age = pmin(as.integer(x$EDAD) %/% 5 * 5, 80), population = as.numeric(x$POBLACION))
+  out$age[as.integer(x$EDAD) < 5] <- ifelse(as.integer(x$EDAD[as.integer(x$EDAD) < 5]) == 0, 0L, 1L)
+  stats::aggregate(population ~ year + id_region + region + sex + age, data = out, FUN = sum)
+}
+
+# Optional public-sector denominator: population x FONASA share of the
+# region, sex and age group. `fonasa` must have year, id_region, sex,
+# age_lower, age_upper and beneficiaries (FONASA open data, by hand).
+apply_fonasa_share <- function(pop, fonasa) {
+  pop$age_lower_f <- NA_real_
+  g <- unique(fonasa[c("age_lower", "age_upper")])
+  for (i in seq_len(nrow(g))) pop$age_lower_f[pop$age >= g$age_lower[i] & pop$age <= g$age_upper[i]] <- g$age_lower[i]
+  grp <- stats::aggregate(population ~ year + id_region + sex + age_lower_f, data = pop, FUN = sum)
+  names(grp)[names(grp) == "population"] <- "pop_group"
+  f <- merge(grp, fonasa, by.x = c("year", "id_region", "sex", "age_lower_f"), by.y = c("year", "id_region", "sex", "age_lower"))
+  f$share <- pmin(f$beneficiaries / f$pop_group, 1)
+  out <- merge(pop, f[c("year", "id_region", "sex", "age_lower_f", "share")], all.x = TRUE)
+  if (anyNA(out$share)) stop("FONASA share missing for some region x year x sex x age cells", call. = FALSE)
+  out$population <- out$population * out$share
+  out[c("year", "id_region", "region", "sex", "age", "population")]
+}
+
+
+# -------------------------------------------------------------------------
+# make_effective_coverage()
+# need = sum over sex x age group of prevalence x population (ages 15-79;
+# `age` in `population` is a single year or the start of a five-year band).
+# Joins the REM numerators (ages 15-79, 2014 onwards). Returns region and
+# national rows per year x scenario (national only when the population is
+# national) with:
+#   need, in_care, controlled,
+#   care_coverage      in_care / need
+#   effective_coverage controlled / need
+#   control_in_care    controlled / in_care (programme glycaemic control Q,
+#                      ages 15-79; the chapter 1 indicator)
+#   in_care_exceeds_need flag (in_care > need: denominator too small)
+# -------------------------------------------------------------------------
+
+make_effective_coverage <- function(cascade, prevalence_years, population, population_label) {
+  pop <- population[population$age >= 15 & population$age <= 79, ]
+  groups <- unique(prevalence_years[c("sex", "age_lower", "age_upper")])
+  pop$age_lower_p <- NA_real_
+  for (i in seq_len(nrow(groups))) {
+    pop$age_lower_p[pop$sex == groups$sex[i] & pop$age >= groups$age_lower[i] & pop$age <= groups$age_upper[i]] <- groups$age_lower[i]
+  }
+  if (anyNA(pop$age_lower_p)) stop("Prevalence groups do not cover ages 15-79 for both sexes", call. = FALSE)
+  pg <- stats::aggregate(population ~ year + id_region + region + sex + age_lower_p, data = pop, FUN = sum)
+  m <- merge(pg, prevalence_years, by.x = c("year", "sex", "age_lower_p"), by.y = c("year", "sex", "age_lower"))
+  m$need <- m$population * m$prevalence
+  need <- stats::aggregate(cbind(need, population) ~ year + id_region + region + scenario + definition, data = m, FUN = sum)
+
+  num <- stats::aggregate(cbind(in_care, controlled) ~ year + id_region, data = cascade$bands, FUN = sum)
+  national_only <- all(need$id_region == "00")
+  if (national_only) {
+    num <- stats::aggregate(cbind(in_care, controlled) ~ year, data = num, FUN = sum)
+    out <- merge(need, num, by = "year")
+  } else {
+    reg <- merge(need, num, by = c("year", "id_region"))
+    nat <- stats::aggregate(cbind(need, population, in_care, controlled) ~ year + scenario + definition, data = reg, FUN = sum)
+    nat$id_region <- "00"; nat$region <- "Chile"
+    out <- rbind(reg[names(nat)], nat)
+  }
+  out$population_source  <- population_label
+  out$care_coverage      <- out$in_care / out$need
+  out$effective_coverage <- out$controlled / out$need
+  out$control_in_care    <- out$controlled / out$in_care
+  out$in_care_exceeds_need <- out$in_care > out$need
+  out[order(out$definition, out$scenario, out$id_region, out$year), ]
+}
