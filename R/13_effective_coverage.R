@@ -160,7 +160,10 @@ find_ens_fasting_var <- function(path, var = Sys.getenv("ENS_FASTING_VAR")) {
   lab <- vapply(meta, function(x) { l <- attr(x, "label"); if (is.null(l)) "" else as.character(l) }, "")
   cand <- names(meta)[grepl("ayun", names(meta), ignore.case = TRUE) | grepl("ayun", lab, ignore.case = TRUE)]
   cands <- data.frame(variable = cand, label = lab[cand], stringsAsFactors = FALSE)
-  chosen <- if (nzchar(var)) var else if (length(cand) == 1) cand else NA_character_
+  # Horas_ayuno (hours of fasting) is the variable the official DMTayuno uses
+  # (glucose counted only with >= 8 h fasting); ENS_FASTING_VAR overrides it.
+  chosen <- if (nzchar(var)) var else if ("Horas_ayuno" %in% cand) "Horas_ayuno" else
+    if (length(cand) == 1) cand else NA_character_
   if (!is.na(chosen) && !chosen %in% names(meta)) stop("ENS_FASTING_VAR '", chosen, "' is not in the file", call. = FALSE)
   list(variable = chosen, candidates = cands)
 }
