@@ -245,15 +245,17 @@ check_q_bound <- function(j) {
 # d log Q = (1 - Q) d logit Q at the mean fitted Q (approximation). Shares
 # from these refits are approximate and are a sensitivity check only.
 # -------------------------------------------------------------------------
-fit_q_family_sensitivity <- function(perf, joint_primary, family = c("nbinom_rate", "binomial_log", "betabinomial_logit", "binomial_logit"),
-                                     df = 3, scenario = "linear", definition = "fpg_or_dx") {
-  family <- match.arg(family)
+q_family_data <- function(perf, scenario = "linear", definition = "fpg_or_dx") {
   p <- perf[perf$scenario == scenario & perf$definition == definition & perf$in_care > 0, ]
   p$t <- (p$year - 2014) / 10
   p$covid <- as.integer(p$year %in% 2020:2021)
   p$not_controlled <- p$in_care - p$controlled
+  p
+}
+
+q_family_fit <- function(p, family, df = 3) {
   re <- "(1 + t | id_comuna) + (1 | id_servicio)"
-  fit <- tryCatch(switch(family,
+  tryCatch(switch(family,
     nbinom_rate = glmmTMB::glmmTMB(stats::as.formula(paste("controlled ~ splines::ns(t, df =", df, ") + covid + offset(log(in_care)) +", re)),
                                    data = p[p$controlled > 0, ], family = glmmTMB::nbinom2()),
     binomial_log = glmmTMB::glmmTMB(stats::as.formula(paste("cbind(controlled, not_controlled) ~ splines::ns(t, df =", df, ") + covid +", re)),
@@ -264,29 +266,67 @@ fit_q_family_sensitivity <- function(perf, joint_primary, family = c("nbinom_rat
     binomial_logit = glmmTMB::glmmTMB(stats::as.formula(paste("cbind(controlled, not_controlled) ~ splines::ns(t, df =", df, ") + covid +", re)),
                                       data = p, family = stats::binomial(link = "logit"))),
     error = function(e) e)
-  if (inherits(fit, "error")) {
-    return(data.frame(family = family, converged = FALSE, q_slope_var_log = NA_real_, q_slope_var_ratio = NA_real_,
-                      share_care = NA_real_, share_control = NA_real_, share_cov = NA_real_,
-                      note = conditionMessage(fit)))
-  }
-  converged <- fit$fit$convergence == 0 && isTRUE(fit$sdr$pdHess)
-  if (!converged) {
-    return(data.frame(family = family, converged = FALSE, q_slope_var_log = NA_real_, q_slope_var_ratio = NA_real_,
-                      share_care = NA_real_, share_control = NA_real_, share_cov = NA_real_,
-                      note = "did not converge (convergence code or non-positive-definite Hessian)"))
-  }
+}
+
+# Shares of the E-slope variance with the Q slope variance taken from `fit`
+# (log scale) and the C slope variance and C-Q correlation from the joint fit.
+q_family_shares <- function(fit, p, family, joint_primary) {
   v <- glmmTMB::VarCorr(fit)$cond$id_comuna["t", "t"]
   if (family %in% c("betabinomial_logit", "binomial_logit")) {
     q_bar <- stats::weighted.mean(stats::predict(fit, type = "response"), p$in_care)
     v <- v * (1 - q_bar)^2
   }
   vc <- joint_primary$comuna_cov
-  var_c <- vc["tc", "tc"]; var_q_joint <- vc["tq", "tq"]
+  var_c <- vc["tc", "tc"]
   r <- attr(vc, "correlation")["tc", "tq"]
   parts <- c(care = var_c, control = v, cov2 = 2 * r * sqrt(var_c * v))
-  data.frame(family = family, converged = converged, q_slope_var_log = v, q_slope_var_ratio = v / var_q_joint,
-             share_care = parts[["care"]] / sum(parts), share_control = parts[["control"]] / sum(parts),
-             share_cov = parts[["cov2"]] / sum(parts), note = "", stringsAsFactors = FALSE)
+  c(q_slope_var_log = v, q_slope_var_ratio = v / vc["tq", "tq"], parts / sum(parts))
+}
+
+fit_q_family_sensitivity <- function(perf, joint_primary, family = c("nbinom_rate", "binomial_log", "betabinomial_logit", "binomial_logit"),
+                                     df = 3, scenario = "linear", definition = "fpg_or_dx") {
+  family <- match.arg(family)
+  p <- q_family_data(perf, scenario, definition)
+  fit <- q_family_fit(p, family, df)
+  na <- data.frame(family = family, converged = FALSE, q_slope_var_log = NA_real_, q_slope_var_ratio = NA_real_,
+                   share_care = NA_real_, share_control = NA_real_, share_cov = NA_real_, stringsAsFactors = FALSE)
+  if (inherits(fit, "error")) return(cbind(na, note = conditionMessage(fit)))
+  converged <- fit$fit$convergence == 0 && isTRUE(fit$sdr$pdHess)
+  if (!converged) return(cbind(na, note = "did not converge (convergence code or non-positive-definite Hessian)"))
+  sh <- q_family_shares(fit, p, family, joint_primary)
+  data.frame(family = family, converged = converged, q_slope_var_log = sh[["q_slope_var_log"]],
+             q_slope_var_ratio = sh[["q_slope_var_ratio"]], share_care = sh[["care"]],
+             share_control = sh[["control"]], share_cov = sh[["cov2"]], note = "", stringsAsFactors = FALSE)
+}
+
+# Parametric bootstrap of one Q-family refit (prepared 2026-12-18, run only
+# on Rolando's OK): counts simulated from the fitted model, refitted, shares
+# recomputed. The C slope variance and C-Q correlation stay at the joint
+# fit's values, so the interval reflects uncertainty in the Q slope only.
+bootstrap_q_family <- function(perf, joint_primary, seeds, family = "betabinomial_logit", df = 3) {
+  p <- q_family_data(perf)
+  fit <- q_family_fit(p, family, df)
+  if (inherits(fit, "error")) stop("Q-family fit failed: ", conditionMessage(fit), call. = FALSE)
+  do.call(rbind, lapply(seeds, function(s) {
+    sim <- stats::simulate(fit, nsim = 1, seed = s)[[1]]
+    d <- p
+    if (is.matrix(sim)) { d$controlled <- sim[, 1]; d$not_controlled <- sim[, 2] } else d$controlled <- sim
+    f <- q_family_fit(d, family, df)
+    ok <- !inherits(f, "error") && f$fit$convergence == 0 && isTRUE(f$sdr$pdHess)
+    sh <- if (ok) q_family_shares(f, d, family, joint_primary) else
+      c(q_slope_var_log = NA, q_slope_var_ratio = NA, care = NA, control = NA, cov2 = NA)
+    data.frame(family = family, seed = s, converged = ok, share_care = sh[["care"]],
+               share_control = sh[["control"]], share_cov = sh[["cov2"]])
+  }))
+}
+
+summarise_bootstrap_q_family <- function(boot, point) {
+  b <- boot[boot$converged, ]
+  q <- function(x) stats::quantile(x, c(0.025, 0.975), names = FALSE)
+  v <- c("share_care", "share_control", "share_cov")
+  data.frame(family = point$family, quantity = v, estimate = unlist(point[v]),
+             lower = sapply(v, function(x) q(b[[x]])[1]), upper = sapply(v, function(x) q(b[[x]])[2]),
+             replicates = nrow(boot), converged = nrow(b), row.names = NULL)
 }
 
 # -------------------------------------------------------------------------
@@ -305,13 +345,16 @@ bootstrap_joint <- function(j, seeds) {
                                      dispformula = ~outcome), error = function(e) NULL)
     if (is.null(fit)) {
       return(data.frame(seed = s, converged = FALSE, share_care = NA_real_, share_control = NA_real_,
-                        share_cov = NA_real_, slope_correlation = NA_real_))
+                        share_cov = NA_real_, slope_correlation = NA_real_,
+                        baseline_slope_cor_care = NA_real_, baseline_slope_cor_control = NA_real_))
     }
     vc <- glmmTMB::VarCorr(fit)$cond$id_comuna
     v <- c(vc["tc", "tc"], vc["tq", "tq"], 2 * vc["tc", "tq"])
+    cr <- attr(vc, "correlation")
     data.frame(seed = s, converged = fit$fit$convergence == 0 && isTRUE(fit$sdr$pdHess),
                share_care = v[1] / sum(v), share_control = v[2] / sum(v), share_cov = v[3] / sum(v),
-               slope_correlation = attr(vc, "correlation")["tc", "tq"])
+               slope_correlation = cr["tc", "tq"],
+               baseline_slope_cor_care = cr["care", "tc"], baseline_slope_cor_control = cr["ctrl", "tq"])
   }))
 }
 
@@ -319,7 +362,10 @@ summarise_bootstrap_joint <- function(boot, j) {
   b <- boot[boot$converged, ]
   q <- function(x) stats::quantile(x, c(0.025, 0.975), names = FALSE)
   est <- c(share_care = j$slope_variance_share[["care"]], share_control = j$slope_variance_share[["control"]],
-           share_cov = j$slope_variance_share[["cov2"]], slope_correlation = j$slope_correlation)
+           share_cov = j$slope_variance_share[["cov2"]], slope_correlation = j$slope_correlation,
+           baseline_slope_cor_care = attr(j$comuna_cov, "correlation")["care", "tc"],
+           baseline_slope_cor_control = attr(j$comuna_cov, "correlation")["ctrl", "tq"])
+  est <- est[names(est) %in% names(boot)]
   out <- data.frame(quantity = names(est), estimate = unname(est),
                     lower = sapply(names(est), function(v) q(b[[v]])[1]),
                     upper = sapply(names(est), function(v) q(b[[v]])[2]),

@@ -749,6 +749,16 @@ list(
                                       Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
                                       family = q_families),
              pattern = map(q_families)),
+  # Bootstrap of the beta-binomial Q refit, 200 replicates (approved by
+  # Rolando 2026-12-18)
+  tar_target(q_family_bootstrap,
+             bootstrap_q_family(comuna_performance,
+                                Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
+                                seeds = (boot_batches - 1L) * 10L + 1:10),
+             pattern = map(boot_batches)),
+  tar_target(q_family_bootstrap_summary,
+             summarise_bootstrap_q_family(q_family_bootstrap,
+                                          q_family_sensitivity[q_family_sensitivity$family == "betabinomial_logit", ])),
   tar_target(phc_performance_files, {
     dir.create("outputs/phc_performance", recursive = TRUE, showWarnings = FALSE)
     f <- c("outputs/phc_performance/comuna_performance.csv",
@@ -765,7 +775,9 @@ list(
            "outputs/phc_performance/panel_missing_comuna_years.csv",
            "outputs/phc_performance/panel_june_cuts.csv",
            "outputs/phc_performance/joint_bootstrap_exclude_summary.csv",
-           "outputs/phc_performance/joint_bootstrap_exclude_replicates.csv")
+           "outputs/phc_performance/joint_bootstrap_exclude_replicates.csv",
+           "outputs/phc_performance/q_family_bootstrap_summary.csv",
+           "outputs/phc_performance/q_family_bootstrap_replicates.csv")
     utils::write.csv(comuna_performance, f[1], row.names = FALSE)
     utils::write.csv(effective_change_2014_2025$comuna, f[2], row.names = FALSE)
     utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
@@ -781,6 +793,8 @@ list(
     utils::write.csv(if (is.null(effcov_panel$june)) data.frame() else effcov_panel$june, f[13], row.names = FALSE)
     utils::write.csv(joint_bootstrap_exclude_summary, f[14], row.names = FALSE)
     utils::write.csv(joint_bootstrap_exclude, f[15], row.names = FALSE)
+    utils::write.csv(q_family_bootstrap_summary, f[16], row.names = FALSE)
+    utils::write.csv(q_family_bootstrap, f[17], row.names = FALSE)
     f
   }, format = "file"),
 

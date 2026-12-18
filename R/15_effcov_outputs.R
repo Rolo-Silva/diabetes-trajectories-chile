@@ -78,12 +78,13 @@ effcov_prevalence_specs <- c("flat2017", "flat2010", "extrap", "ci_low", "ci_hig
 effcov_table_joint <- function(summary, boot_summaries = list()) {
   x <- summary[!summary$spec %in% effcov_prevalence_specs, ]
   q <- c(share_care = "share_care", share_control = "share_control", share_cov = "share_cov",
-         slope_cor = "slope_correlation")
+         slope_cor = "slope_correlation", level_slope_cor_C = "baseline_slope_cor_care",
+         level_slope_cor_Q = "baseline_slope_cor_control")
   out <- x[c("spec", "level", "units", "converged")]
   for (nm in names(q)) {
     out[[nm]] <- round(x[[q[[nm]]]], 2)
     b <- lapply(x$spec, function(s) { bs <- boot_summaries[[s]]; if (is.null(bs)) c(NA, NA) else
-      unlist(bs[bs$quantity == q[[nm]], c("lower", "upper")]) })
+      { r <- bs[bs$quantity == q[[nm]], c("lower", "upper")]; if (nrow(r)) unlist(r) else c(NA, NA) } })
     out[[paste0(nm, "_low")]] <- round(vapply(b, `[`, numeric(1), 1), 2)
     out[[paste0(nm, "_high")]] <- round(vapply(b, `[`, numeric(1), 2), 2)
   }
