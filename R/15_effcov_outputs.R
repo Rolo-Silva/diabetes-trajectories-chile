@@ -87,9 +87,10 @@ effcov_table_joint_scenarios <- function(summary) {
 # Table S1: national E by year, primary vs sensitivity inputs (official
 # published prevalence; INE base 2024 population where available).
 effcov_table_sensitivity <- function(ec) {
-  x <- ec[ec$id_region == "00" & ec$scenario == "linear" & ec$definition %in% c("fpg_or_dx", "official"), ]
+  x <- ec[ec$id_region == "00" & ec$scenario == "linear" & ec$definition %in% c("fpg_or_dx", "official", "fpg_or_dx_fast8"), ]
   x$input <- ifelse(x$definition == "official", "official_prevalence",
-                    ifelse(x$population_source == "ine_base2017", "primary", x$population_source))
+             ifelse(x$definition == "fpg_or_dx_fast8", "fasting_8h",
+                    ifelse(x$population_source == "ine_base2017", "primary", x$population_source)))
   x <- x[x$definition == "fpg_or_dx" | x$population_source == "ine_base2017", ]
   w <- stats::reshape(data.frame(year = x$year, input = x$input, E_pct = round(100 * x$effective_coverage, 1)),
                       idvar = "year", timevar = "input", direction = "wide")
@@ -124,9 +125,19 @@ effcov_fig_national <- function(ec) {
     effcov_theme() + ggplot2::guides(colour = ggplot2::guide_legend(nrow = 3))
 }
 
+# Short region names, as in the text
+effcov_region_short <- c(
+  "Arica y Parinacota" = "Arica y Parinacota", "Tarapacá" = "Tarapacá", "Antofagasta" = "Antofagasta",
+  "Atacama" = "Atacama", "Coquimbo" = "Coquimbo", "Valparaíso" = "Valparaíso",
+  "Metropolitana de Santiago" = "Metropolitan Region", "Libertador B. O'Higgins" = "O'Higgins",
+  "Maule" = "Maule", "Ñuble" = "Ñuble", "Bíobío" = "Biobío", "La Araucanía" = "La Araucanía",
+  "Los Ríos" = "Los Ríos", "Los Lagos" = "Los Lagos", "Aisén del Gral. C. Ibáñez del Campo" = "Aysén",
+  "Magallanes y de La Antártica Chilena" = "Magallanes")
+
 effcov_fig_regions <- function(ec) {
   p <- primary_rows(ec); p <- p[p$id_region != "00" & p$year %in% c(2017, 2025), ]
   p$region <- sub("^(Del |De )", "", p$region)
+  p$region <- ifelse(p$region %in% names(effcov_region_short), effcov_region_short[p$region], p$region)
   ord <- p$region[p$year == 2025][order(p$effective_coverage[p$year == 2025])]
   p$region <- factor(p$region, levels = ord)
   p$year <- factor(p$year)
@@ -136,25 +147,42 @@ effcov_fig_regions <- function(ec) {
                         linetype = "dashed", linewidth = 0.3) +
     ggplot2::geom_line(ggplot2::aes(group = region), colour = effcov_ink[["grid"]], linewidth = 0.8) +
     ggplot2::geom_point(ggplot2::aes(colour = year), size = 2.4) +
+    ggplot2::annotate("text", x = 100 * nat$effective_coverage, y = length(ord) + 0.6,
+                      label = sprintf("Chile 2025: %.1f%%", 100 * nat$effective_coverage),
+                      hjust = -0.05, size = 3, colour = effcov_ink[["secondary"]]) +
     ggplot2::scale_colour_manual(values = c("2017" = effcov_colours[["blue"]], "2025" = effcov_colours[["orange"]])) +
     ggplot2::scale_x_continuous(labels = function(x) paste0(x, "%")) +
+    ggplot2::coord_cartesian(clip = "off") +
     ggplot2::labs(x = "Effective coverage", y = NULL) +
     effcov_theme()
 }
-
-effcov_fig_slopes <- function(joint_primary) {
+# Predicted comuna random slopes (shrunken), per year; the n_label comunas
+# with the largest |care slope| are named.
+effcov_fig_slopes <- function(joint_primary, comuna_names = NULL, n_label = 2) {
   re <- joint_primary$ranef
-  d <- data.frame(care = re[["tc"]], control = re[["tq"]])
+  d <- data.frame(id_comuna = rownames(re), care = re[["tc"]] / 10, control = re[["tq"]] / 10)
+  d$label <- ""
+  if (!is.null(comuna_names) && n_label > 0) {
+    # label the extremes: the n_label largest care slopes, the lowest care
+    # slope and the lowest control slope
+    top <- unique(c(order(-d$care)[seq_len(n_label)], which.min(d$care), which.min(d$control)))
+    d$label[top] <- comuna_names$comuna[match(d$id_comuna[top], comuna_names$id_comuna)]
+  }
+  # labels point inwards so they stay inside the panel
+  d$hjust <- ifelse(d$care > 0, 1.1, -0.1)
   ggplot2::ggplot(d, ggplot2::aes(care, control)) +
     ggplot2::geom_hline(yintercept = 0, colour = effcov_ink[["secondary"]], linewidth = 0.3) +
     ggplot2::geom_vline(xintercept = 0, colour = effcov_ink[["secondary"]], linewidth = 0.3) +
     ggplot2::geom_point(colour = effcov_colours[["blue"]], size = 1.8, alpha = 0.7) +
-    ggplot2::labs(x = "Comuna deviation, slope of log care coverage C (per decade)",
-                  y = "Comuna deviation, slope of log glycaemic control Q (per decade)") +
+    ggplot2::geom_text(data = d[d$label != "", ], ggplot2::aes(label = label, hjust = hjust), vjust = -0.5,
+                       size = 3, colour = effcov_ink[["primary"]]) +
+    ggplot2::coord_cartesian(clip = "off") +
+    ggplot2::labs(x = "Comuna deviation, slope of log care coverage C (per year)",
+                  y = "Comuna deviation, slope of log glycaemic control Q (per year)") +
     effcov_theme()
 }
-
-effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, dir = "outputs/effcov_paper") {
+effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, comuna_names = NULL,
+                                 dir = "outputs/effcov_paper") {
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   f <- file.path(dir, c("table1_national_cascade.csv", "table2_change_decomposition.csv",
                         "table3_joint_model_specs.csv", "figure1_national.png",
@@ -165,7 +193,7 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   utils::write.csv(effcov_table_joint(joint_summary), f[3], row.names = FALSE)
   ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
-  ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary), width = 6.5, height = 5, dpi = 300, bg = "white")
+  ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names), width = 6.5, height = 5, dpi = 300, bg = "white")
   utils::write.csv(effcov_table_joint_scenarios(joint_summary), f[7], row.names = FALSE)
   utils::write.csv(effcov_table_sensitivity(ec), f[8], row.names = FALSE)
   f

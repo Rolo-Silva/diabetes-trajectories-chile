@@ -150,9 +150,26 @@ read_ens_published <- function(path) {
 #   9 other); design Conglomerado, Estrato.
 # Weight: Fexp_F1F2EX1p_Corr, the manual's weight for questionnaire F1
 # crossed with laboratory exam Ex1 (Glucosa, Hemoglobina_A1C).
+# Fasting hours before the blood draw: the variable is taken from
+# ENS_FASTING_VAR when set, otherwise the one column whose name or label
+# mentions fasting ("ayun"). With none or several, fasting is NA (the
+# fasting sensitivity is then skipped) and the candidates are kept in
+# attr(, "fasting_candidates").
+find_ens_fasting_var <- function(path, var = Sys.getenv("ENS_FASTING_VAR")) {
+  meta <- haven::read_sav(path, n_max = 0)
+  lab <- vapply(meta, function(x) { l <- attr(x, "label"); if (is.null(l)) "" else as.character(l) }, "")
+  cand <- names(meta)[grepl("ayun", names(meta), ignore.case = TRUE) | grepl("ayun", lab, ignore.case = TRUE)]
+  cands <- data.frame(variable = cand, label = lab[cand], stringsAsFactors = FALSE)
+  chosen <- if (nzchar(var)) var else if (length(cand) == 1) cand else NA_character_
+  if (!is.na(chosen) && !chosen %in% names(meta)) stop("ENS_FASTING_VAR '", chosen, "' is not in the file", call. = FALSE)
+  list(variable = chosen, candidates = cands)
+}
+
 read_ens_2017 <- function(path) {
   vars <- c("Edad", "Sexo", "Glucosa", "aux_Hemoglobina_A1C", "di3", "di4", "di7_1", "di7_2", "di7_3",
             "as5_1", "Region", "Conglomerado", "Estrato", "Fexp_F1F2EX1p_Corr")
+  fv <- find_ens_fasting_var(path)
+  if (!is.na(fv$variable)) vars <- c(vars, fv$variable)
   d <- haven::read_sav(path, col_select = dplyr::all_of(vars))
   d <- as.data.frame(lapply(d, function(x) as.numeric(haven::zap_labels(x))))
   dx <- d$di3 %in% 1 & !(d$di4 %in% 1)
@@ -165,8 +182,9 @@ read_ens_2017 <- function(path) {
     insurance = ifelse(d$as5_1 %in% 1:5, "FONASA", ifelse(d$as5_1 %in% 7, "ISAPRE", "Other or none")),
     ens_region = d$Region,
     weight = d$Fexp_F1F2EX1p_Corr, strata = d$Estrato, psu = d$Conglomerado,
+    fasting_hours = if (is.na(fv$variable)) NA_real_ else d[[fv$variable]],
     stringsAsFactors = FALSE
-  )
+  ) |> structure(fasting_variable = fv$variable, fasting_candidates = fv$candidates)
 }
 
 # Analysis sample: lab weight present, ages 15-79; a person without a
@@ -175,6 +193,10 @@ read_ens_2017 <- function(path) {
 ens_design <- function(ens, age_min = 15, age_max = 79) {
   d <- ens[!is.na(ens$weight) & ens$weight > 0 & ens$age >= age_min & ens$age <= age_max, ]
   d$fpg_or_dx <- ifelse(d$dx, 1, as.numeric(d$fpg >= 126))                # NA only if no glucose and no diagnosis
+  # Sensitivity: glucose counts only after >= 8 h fasting (the ENS 2009-10
+  # rule); a non-diagnosed person without a valid fasting glucose is NA.
+  d$fpg_or_dx_fast8 <- ifelse(d$dx, 1, ifelse(!is.na(d$fasting_hours) & d$fasting_hours >= 8,
+                                               as.numeric(d$fpg >= 126), NA_real_))
   d$age_lower <- ens_age_groups[findInterval(d$age, ens_age_groups)]
   options(survey.lonely.psu = "adjust")
   survey::svydesign(ids = ~psu, strata = ~strata, weights = ~weight, data = d, nest = TRUE)
@@ -183,7 +205,8 @@ ens_design <- function(ens, age_min = 15, age_max = 79) {
 estimate_ens_prevalence <- function(ens, wave_year) {
   des <- ens_design(ens)
   d <- des$variables
-  out <- lapply("fpg_or_dx", function(def) {
+  defs <- c("fpg_or_dx", if (any(!is.na(d$fasting_hours))) "fpg_or_dx_fast8")
+  out <- lapply(defs, function(def) {
     e <- survey::svyby(stats::as.formula(paste0("~", def)), ~sex + age_lower, des, survey::svymean, na.rm = TRUE)
     n <- stats::aggregate(stats::as.formula(paste(def, "~ sex + age_lower")), data = d[!is.na(d[[def]]), ], FUN = length)
     data.frame(wave_year = wave_year, sex = e$sex, age_lower = e$age_lower,
@@ -194,7 +217,7 @@ estimate_ens_prevalence <- function(ens, wave_year) {
   })
   out <- do.call(rbind, out)
   # crude 15-79 totals, to check against the official figure
-  attr(out, "crude") <- sapply("fpg_or_dx", function(def) {
+  attr(out, "crude") <- sapply(defs, function(def) {
     m <- survey::svymean(stats::as.formula(paste0("~", def)), des, na.rm = TRUE)
     c(prevalence = unname(stats::coef(m)), se = unname(survey::SE(m)))
   })
@@ -259,9 +282,10 @@ read_ens_2010_report <- function(path) {
   x[c("estimate", "lower", "upper")] <- x[c("estimate", "lower", "upper")] / 100
   p <- x[x$table == "prevalence" & x$sex != "both", ]
   list(
-    prevalence = data.frame(wave_year = 2010, sex = p$sex, age_lower = p$age_lower, age_upper = p$age_upper,
-                            definition = "fpg_or_dx", prevalence = p$estimate, se = (p$upper - p$lower) / 3.92,
-                            n = p$n, source = "ENS 2009-10 report, Tabla V.2.4.6", stringsAsFactors = FALSE),
+    prevalence = do.call(rbind, lapply(c("fpg_or_dx", "fpg_or_dx_fast8"), function(def)
+      data.frame(wave_year = 2010, sex = p$sex, age_lower = p$age_lower, age_upper = p$age_upper,
+                 definition = def, prevalence = p$estimate, se = (p$upper - p$lower) / 3.92,
+                 n = p$n, source = "ENS 2009-10 report, Tabla V.2.4.6", stringsAsFactors = FALSE))),
     cascade = x[x$table == "cascade" | x$sex == "both", ]
   )
 }

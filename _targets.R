@@ -595,11 +595,14 @@ list(
     rem_p4_files(rem_dir, effcov_years)
   }),
   tar_target(rem_p4_paths_effcov, rem_p4_manifest_effcov$full_path, format = "file"),
-  tar_target(p4_region_cascade, {
+  # December cut (June where December holds < half of June's establishments)
+  tar_target(p4_cut_effcov, {
     force(rem_p4_paths_effcov)
-    est <- harmonise_comuna(select_cut(build_p4_establishments(rem_p4_manifest_effcov)), dpa2018)
-    make_p4_region_cascade(est)
+    select_cut(build_p4_establishments(rem_p4_manifest_effcov))
   }),
+  tar_target(p4_june_effcov, attr(p4_cut_effcov, "june_substitutions")),
+  tar_target(p4_est_effcov, harmonise_comuna(p4_cut_effcov, dpa2018)),
+  tar_target(p4_region_cascade, make_p4_region_cascade(p4_est_effcov)),
 
   tar_target(ens_published_file, "data/ens_published_prevalence.csv", format = "file"),
   tar_target(ens_published, read_ens_published(ens_published_file)),
@@ -619,7 +622,17 @@ list(
              rbind(ens_prevalence_2017,
                    ens_2010_report$prevalence,
                    transform(ens_published, se = NA_real_, n = NA_real_)[names(ens_prevalence_2017)])),
-  tar_target(ens_definitions, c("fpg_or_dx", "official")),
+  # fpg_or_dx_fast8 (sensitivity, Rolando 2026-12-18): 2017 glucose counted
+  # only after >= 8 h fasting, as in the 2009-10 tables; present only when
+  # the fasting variable is found (ens_fasting_check).
+  tar_target(ens_definitions, c(intersect(c("fpg_or_dx", "fpg_or_dx_fast8"), unique(ens_prevalence_2017$definition)), "official")),
+  tar_target(ens_fasting_check, {
+    v <- attr(ens_2016, "fasting_variable")
+    h <- ens_2016$fasting_hours
+    list(variable = v, candidates = attr(ens_2016, "fasting_candidates"),
+         values = if (all(is.na(h))) NULL else table(h, useNA = "ifany"),
+         crude_15_79 = attr(ens_prevalence_2017, "crude"))
+  }),
   tar_target(ens_ci, ens_ci_factors(ens_prevalence_2017, ens_2010_report)),
   tar_target(prevalence_by_year,
              interpolate_prevalence(ens_prevalence, effcov_years, ens_definitions,
@@ -677,10 +690,9 @@ list(
   #     Decisions approved by Rolando 2026-12-13 (docs/phc_performance_plan.md).
   # -------------------------------------------------------------------------
 
-  tar_target(comuna_cascade, {
-    force(rem_p4_paths_effcov)
-    make_comuna_cascade(harmonise_comuna(select_cut(build_p4_establishments(rem_p4_manifest_effcov)), dpa2018))
-  }),
+  tar_target(comuna_cascade, make_comuna_cascade(p4_est_effcov)),
+  # Panel completeness: absent comunas, missing comuna-years, June cuts (2026-12-18)
+  tar_target(effcov_panel, effcov_panel_report(comuna_cascade, p4_est_effcov, dpa2018, p4_june_effcov)),
   tar_target(ine_comuna_population, {
     if (!nzchar(ine_file)) stop("Set INE_POPULATION_FILE (RUNNING.md section 7)", call. = FALSE)
     read_ine_comuna_population(ine_file, dpa2018, effcov_years[effcov_years >= first_year_age_bands])
@@ -714,6 +726,14 @@ list(
   tar_target(joint_bootstrap_summary,
              summarise_bootstrap_joint(joint_bootstrap,
                                        Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]])),
+  # Same bootstrap for the 29-Servicio fit (2026-12-18)
+  tar_target(joint_bootstrap_servicio,
+             bootstrap_joint(Filter(function(j) identical(j$spec, "servicio"), joint_trajectories)[[1]],
+                             seeds = (boot_batches - 1L) * 10L + 1:10),
+             pattern = map(boot_batches)),
+  tar_target(joint_bootstrap_servicio_summary,
+             summarise_bootstrap_joint(joint_bootstrap_servicio,
+                                       Filter(function(j) identical(j$spec, "servicio"), joint_trajectories)[[1]])),
   tar_target(q_families, c("nbinom_rate", "binomial_log", "betabinomial_logit", "binomial_logit")),
   tar_target(q_family_sensitivity,
              fit_q_family_sensitivity(comuna_performance,
@@ -728,7 +748,13 @@ list(
            "outputs/phc_performance/joint_trajectories_variance.csv",
            "outputs/phc_performance/joint_q_bound.csv",
            "outputs/phc_performance/q_family_sensitivity.csv",
-           "outputs/phc_performance/joint_bootstrap_summary.csv")
+           "outputs/phc_performance/joint_bootstrap_summary.csv",
+           "outputs/phc_performance/joint_bootstrap_replicates.csv",
+           "outputs/phc_performance/joint_bootstrap_servicio_summary.csv",
+           "outputs/phc_performance/joint_bootstrap_servicio_replicates.csv",
+           "outputs/phc_performance/panel_absent_comunas.csv",
+           "outputs/phc_performance/panel_missing_comuna_years.csv",
+           "outputs/phc_performance/panel_june_cuts.csv")
     utils::write.csv(comuna_performance, f[1], row.names = FALSE)
     utils::write.csv(effective_change_2014_2025$comuna, f[2], row.names = FALSE)
     utils::write.csv(rbind(effective_change_2014_2025$national, effective_change_2014_2019$national), f[3], row.names = FALSE)
@@ -736,6 +762,12 @@ list(
     utils::write.csv(joint_q_bound, f[5], row.names = FALSE)
     utils::write.csv(q_family_sensitivity, f[6], row.names = FALSE)
     utils::write.csv(joint_bootstrap_summary, f[7], row.names = FALSE)
+    utils::write.csv(joint_bootstrap, f[8], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_servicio_summary, f[9], row.names = FALSE)
+    utils::write.csv(joint_bootstrap_servicio, f[10], row.names = FALSE)
+    utils::write.csv(effcov_panel$absent, f[11], row.names = FALSE)
+    utils::write.csv(effcov_panel$missing_years, f[12], row.names = FALSE)
+    utils::write.csv(if (is.null(effcov_panel$june)) data.frame() else effcov_panel$june, f[13], row.names = FALSE)
     f
   }, format = "file"),
 
@@ -745,7 +777,8 @@ list(
                ec = effective_coverage,
                change_list = list(effective_change_2014_2019, effective_change_2014_2025),
                joint_summary = joint_trajectories_summary,
-               joint_primary = Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]]
+               joint_primary = Filter(function(j) identical(j$spec, "primary"), joint_trajectories)[[1]],
+               comuna_names = unique(comuna_performance[c("id_comuna", "comuna")])
              ),
              format = "file")
   ), packages = effcov_packages),

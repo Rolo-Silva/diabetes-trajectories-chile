@@ -320,8 +320,42 @@ summarise_bootstrap_joint <- function(boot, j) {
   q <- function(x) stats::quantile(x, c(0.025, 0.975), names = FALSE)
   est <- c(share_care = j$slope_variance_share[["care"]], share_control = j$slope_variance_share[["control"]],
            share_cov = j$slope_variance_share[["cov2"]], slope_correlation = j$slope_correlation)
-  data.frame(quantity = names(est), estimate = unname(est),
-             lower = sapply(names(est), function(v) q(b[[v]])[1]),
-             upper = sapply(names(est), function(v) q(b[[v]])[2]),
-             replicates = nrow(boot), converged = nrow(b), row.names = NULL)
+  out <- data.frame(quantity = names(est), estimate = unname(est),
+                    lower = sapply(names(est), function(v) q(b[[v]])[1]),
+                    upper = sapply(names(est), function(v) q(b[[v]])[2]),
+                    replicates = nrow(boot), converged = nrow(b), row.names = NULL)
+  # share of converged replicates in which the care share exceeds the control share
+  rbind(out, data.frame(quantity = "prop_care_gt_control", estimate = mean(b$share_care > b$share_control),
+                        lower = NA_real_, upper = NA_real_, replicates = nrow(boot), converged = nrow(b)))
+}
+
+# -------------------------------------------------------------------------
+# effcov_panel_report(): reporting completeness of the comuna panel.
+#   absent        DPA 2018 comunas (code 99999 excluded) with no comuna-year
+#                 in the panel, and how many P4 rows (any code, any month)
+#                 their establishments reported in the selected cut
+#   missing_years comuna-years absent from an otherwise present comuna, with
+#                 the P4 in-care count reported that year (0 or no rows)
+#   june          Servicio-years in which the June file replaced December
+# -------------------------------------------------------------------------
+effcov_panel_report <- function(comuna_cascade, est, dpa_data, june, years = 2014:2025) {
+  all_ids <- setdiff(unique(dpa_data$id_comuna2), "99999")
+  present <- unique(comuna_cascade$id_comuna)
+  absent_ids <- setdiff(all_ids, present)
+  e <- est[est$year %in% years, ]
+  absent <- data.frame(id_comuna = absent_ids,
+                       comuna = dpa_data$comuna[match(absent_ids, dpa_data$id_comuna2)],
+                       p4_rows = vapply(absent_ids, function(i) sum(e$id_comuna == i), 0L),
+                       stringsAsFactors = FALSE, row.names = NULL)
+  grid <- expand.grid(id_comuna = present, year = years, stringsAsFactors = FALSE)
+  have <- paste(comuna_cascade$id_comuna, comuna_cascade$year)
+  miss <- grid[!paste(grid$id_comuna, grid$year) %in% have, ]
+  reg <- e[e$code == rem_p4_codes[["registrations"]], ]
+  miss$p4_rows <- vapply(seq_len(nrow(miss)), function(k)
+    sum(reg$id_comuna == miss$id_comuna[k] & reg$year == miss$year[k]), 0L)
+  miss$comuna <- dpa_data$comuna[match(miss$id_comuna, dpa_data$id_comuna2)]
+  june <- if (is.null(june) || !nrow(june)) june else june[june$year %in% years, ]
+  list(absent = absent, missing_years = miss[order(miss$id_comuna, miss$year), ],
+       comunas_per_year = stats::aggregate(id_comuna ~ year, data = comuna_cascade, FUN = function(x) length(unique(x))),
+       june = june)
 }
