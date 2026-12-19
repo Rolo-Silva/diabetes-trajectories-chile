@@ -14,7 +14,7 @@
 #   effcov_fig_regions()      Figure 2: E by region, 2017 and 2025
 #   effcov_fig_slopes()       Figure 3: comuna slopes of C and Q
 #   effcov_write_outputs()    writes everything to outputs/effcov_paper/
-#   effcov_fig_idf()          IDF 2027 abstract figure: A national C, Q, E;
+#   effcov_fig_idf()          IDF 2027 abstract figure: A national C, Q, E and need;
 #                             B between-comuna shares of the E-slope variance
 #   effcov_write_idf_figure() writes the IDF 2027 figure (PNG, 300 dpi)
 # Colours: categorical slots 1-3 of the project palette (blue, orange,
@@ -262,41 +262,52 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
 }
 
 # IDF 2027 abstract figure, built to stay legible at small size.
-# Panel A: national C, Q and E (primary scenario) with the prevalence
-# uncertainty range for C and E (Q is a complete count). Panel B: shares of
-# the between-comuna variance of the E slope with 95% parametric bootstrap
-# intervals (boot_summary: quantity, estimate, lower, upper).
+# Panel A: national C, Q and E (primary scenario, left axis) with the
+# prevalence uncertainty range for C and E (Q is a complete count), and
+# estimated need with its range on a secondary axis (millions; 1 million =
+# 40 percentage points). Panel B: shares of the between-comuna variance of
+# the E slope with 95% parametric bootstrap intervals (boot_summary:
+# quantity, estimate, lower, upper).
 effcov_fig_idf <- function(ec, boot_summary) {
+  k <- 40  # percentage points per million people on the left axis
   p <- primary_rows(ec); p <- p[p$id_region == "00", ]
   lo <- primary_rows(ec, "ci_high"); lo <- lo[lo$id_region == "00", ]
   hi <- primary_rows(ec, "ci_low"); hi <- hi[hi$id_region == "00", ]
-  m <- function(x, col) 100 * x[[col]][match(p$year, x$year)]
-  lev <- c("Care coverage", "Control among people in care", "Effective coverage")
-  long <- data.frame(year = rep(p$year, 3), series = factor(rep(lev, each = nrow(p)), levels = lev),
-                     value = 100 * c(p$care_coverage, p$control_in_care, p$effective_coverage),
-                     lo = c(m(lo, "care_coverage"), rep(NA, nrow(p)), m(lo, "effective_coverage")),
-                     hi = c(m(hi, "care_coverage"), rep(NA, nrow(p)), m(hi, "effective_coverage")))
-  cols <- stats::setNames(unname(effcov_colours), lev)
-  ends <- long[long$year == max(long$year), ]
-  ends$label <- sprintf("%s\n%.1f%%", c("Care coverage", "Control in care", "Effective coverage"), ends$value)
-  ends$value <- ends$value + c(4, -4, 0)  # keep the C and Q labels apart
+  m <- function(x, col, f = 100) f * x[[col]][match(p$year, x$year)]
+  lev <- c("Estimated need", "Care coverage", "Control among people in care", "Effective coverage")
+  n <- nrow(p)
+  long <- data.frame(year = rep(p$year, 4), series = factor(rep(lev, each = n), levels = lev),
+                     value = c(k * p$need / 1e6, 100 * c(p$care_coverage, p$control_in_care, p$effective_coverage)),
+                     # ci_high prevalence gives the higher need and the lower C and E
+                     lo = c(m(hi, "need", k / 1e6), m(lo, "care_coverage"), rep(NA, n), m(lo, "effective_coverage")),
+                     hi = c(m(lo, "need", k / 1e6), m(hi, "care_coverage"), rep(NA, n), m(hi, "effective_coverage")))
+  cols <- stats::setNames(c(effcov_ink[["secondary"]], unname(effcov_colours)), lev)
+  # in-panel labels, placed by hand in clear space (left axis units)
+  labs_df <- data.frame(
+    year = c(2014, 2019.6, 2014, 2014), series = factor(lev, levels = lev), value = c(93, 56, 35, 27),
+    label = c(sprintf("Estimated need, right axis (%.2f million in %d)", p$need[n] / 1e6, max(p$year)),
+              "Care coverage", "Control in care", "Effective coverage"))
   base <- effcov_theme() + ggplot2::theme(
     plot.title = ggplot2::element_text(face = "bold", size = 11),
     axis.text = ggplot2::element_text(size = 9.5), axis.title = ggplot2::element_text(size = 10),
     legend.text = ggplot2::element_text(size = 9.5))
-  a <- ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series)) +
+  a <- ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series, linetype = series)) +
     ggplot2::geom_ribbon(data = long[!is.na(long$lo), ], ggplot2::aes(ymin = lo, ymax = hi, fill = series),
-                         colour = NA, alpha = 0.18, show.legend = FALSE) +
+                         colour = NA, alpha = 0.15, show.legend = FALSE) +
     ggplot2::geom_line(linewidth = 0.9) +
     ggplot2::geom_point(size = 1.7) +
-    ggplot2::geom_text(data = ends, ggplot2::aes(x = year + 0.4, label = label), hjust = 0, size = 3.3,
-                       lineheight = 0.85, show.legend = FALSE) +
+    ggplot2::geom_text(data = labs_df, ggplot2::aes(year, value, label = label, colour = series),
+                       inherit.aes = FALSE, hjust = 0, size = 3.3, fontface = "bold", show.legend = FALSE) +
     ggplot2::scale_colour_manual(values = cols) + ggplot2::scale_fill_manual(values = cols) +
+    ggplot2::scale_linetype_manual(values = stats::setNames(c("22", "solid", "solid", "solid"), lev)) +
     ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 2), expand = ggplot2::expansion(add = c(0.3, 0.3))) +
     ggplot2::coord_cartesian(clip = "off") +
-    ggplot2::scale_y_continuous(limits = c(0, 60), breaks = seq(0, 60, 20), labels = function(x) paste0(x, "%")) +
-    ggplot2::labs(title = "A  Chile, ages 15 to 79 years", x = NULL, y = NULL) +
-    base + ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(5, 95, 5, 5))
+    ggplot2::scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 20), labels = function(x) paste0(x, "%"),
+                                sec.axis = ggplot2::sec_axis(~ . / k, breaks = seq(0, 2.5, 0.5),
+                                                             name = "Estimated need (millions)")) +
+    ggplot2::labs(title = "A  Chile, ages 15 to 79 years", x = NULL, y = "Coverage or control") +
+    base + ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(5, 5, 5, 5),
+                          axis.title.y.right = ggplot2::element_text(colour = effcov_ink[["secondary"]]))
   q <- c(share_care = "Care coverage", share_control = "Control in care", share_cov = "Covariance")
   b <- boot_summary[boot_summary$quantity %in% names(q), c("quantity", "estimate", "lower", "upper")]
   b$term <- factor(q[b$quantity], levels = rev(q))
@@ -315,7 +326,7 @@ effcov_fig_idf <- function(ec, boot_summary) {
     ggplot2::labs(title = "B  Comunas, 2014 to 2025",
                   x = "Share of between-comuna variance\nin the effective coverage slope", y = NULL) +
     base
-  patchwork::wrap_plots(a, bp, ncol = 2, widths = c(1.25, 1))
+  patchwork::wrap_plots(a, bp, ncol = 2, widths = c(1.45, 1))
 }
 
 effcov_write_idf_figure <- function(ec, boot_summary, file = "outputs/effcov_paper/idf2027_figure1.png") {
