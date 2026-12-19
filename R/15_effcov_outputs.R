@@ -285,7 +285,7 @@ effcov_fig_idf <- function(ec, boot_summary) {
   # in-panel labels, placed by hand in clear space (left axis units)
   labs_df <- data.frame(
     year = c(2014, 2019.6, 2014, 2014), series = factor(lev, levels = lev), value = c(93, 56, 35, 27),
-    label = c(sprintf("Estimated need, right axis (%.2f million in %d)", p$need[n] / 1e6, max(p$year)),
+    label = c(sprintf("Estimated need (%.2f million in %d)", p$need[n] / 1e6, max(p$year)),
               "Care coverage", "Control in care", "Effective coverage"))
   base <- effcov_theme() + ggplot2::theme(
     plot.title = ggplot2::element_text(face = "bold", size = 11),
