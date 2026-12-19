@@ -810,8 +810,13 @@ list(
                                      exclude_over_need = joint_bootstrap_exclude_summary,
                                      servicio = joint_bootstrap_servicio_summary)
              ),
+             format = "file"),
+
+  # IDF 2027 late-breaking abstract figure (R/15)
+  tar_target(effcov_idf_figure,
+             effcov_write_idf_figure(effective_coverage, joint_bootstrap_summary),
              format = "file")
-  ), packages = effcov_packages),
+  ), packages = c(effcov_packages, "patchwork")),
 
   tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),
   tar_target(
