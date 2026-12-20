@@ -822,7 +822,8 @@ list(
                comuna_names = unique(comuna_performance[c("id_comuna", "comuna")]),
                boot_summaries = list(primary = joint_bootstrap_summary,
                                      exclude_over_need = joint_bootstrap_exclude_summary,
-                                     servicio = joint_bootstrap_servicio_summary)
+                                     servicio = joint_bootstrap_servicio_summary),
+               national_ec = ens_national_ec
              ),
              format = "file")
   ), packages = effcov_packages),

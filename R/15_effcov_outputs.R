@@ -63,6 +63,21 @@ effcov_table_national <- function(ec) {
   )
 }
 
+# Table 1, panel A: national effective coverage in 2017 (ENS 2016-17, all
+# sectors) and the public programme's contribution (REM 2017).
+effcov_table_national_ec <- function(national_ec) {
+  x <- national_ec
+  keep <- c("national_ec_treated", "national_ec_any", "national_controlled_treated_n", "public_controlled_n",
+            "public_share_of_national_ec")
+  x <- x[x$quantity %in% keep, ]
+  pct <- x$quantity %in% c("national_ec_treated", "national_ec_any", "public_share_of_national_ec")
+  data.frame(group = x$group, quantity = x$quantity,
+             estimate = ifelse(pct, round(100 * x$estimate, 1), round(x$estimate)),
+             lower = ifelse(pct, round(100 * x$lower, 1), round(x$lower)),
+             upper = ifelse(pct, round(100 * x$upper, 1), round(x$upper)),
+             unit = ifelse(pct, "percent", "people"), row.names = NULL)
+}
+
 effcov_table_change <- function(change_list) {
   x <- do.call(rbind, lapply(change_list, function(d) d$national))
   x <- x[x$definition == "fpg_or_dx" & x$scenario %in% c("linear", "ci_low", "ci_high", "flat2017", "flat2010", "extrap"), ]
@@ -127,20 +142,20 @@ effcov_table_sensitivity <- function(ec) {
   w[order(w$year), ]
 }
 
-effcov_fig_national <- function(ec) {
+effcov_fig_national <- function(ec, national_ec = NULL) {
   p <- primary_rows(ec); p <- p[p$id_region == "00", ]
   lo <- primary_rows(ec, "ci_high"); lo <- lo[lo$id_region == "00", ]
   hi <- primary_rows(ec, "ci_low"); hi <- hi[hi$id_region == "00", ]
   long <- rbind(
     data.frame(year = p$year, value = 100 * p$care_coverage, series = "Care coverage (C = in care / need)"),
     data.frame(year = p$year, value = 100 * p$control_in_care, series = "Glycaemic control among people in care (Q)"),
-    data.frame(year = p$year, value = 100 * p$effective_coverage, series = "Effective coverage (E = controlled / need)")
+    data.frame(year = p$year, value = 100 * p$effective_coverage, series = "Public programme contribution (E = controlled in programme / need)")
   )
   # prevalence uncertainty range for C and E; Q is a complete count
   band <- rbind(
     data.frame(year = p$year, series = "Care coverage (C = in care / need)",
                lo = 100 * lo$care_coverage[match(p$year, lo$year)], hi = 100 * hi$care_coverage[match(p$year, hi$year)]),
-    data.frame(year = p$year, series = "Effective coverage (E = controlled / need)",
+    data.frame(year = p$year, series = "Public programme contribution (E = controlled in programme / need)",
                lo = 100 * lo$effective_coverage[match(p$year, lo$year)], hi = 100 * hi$effective_coverage[match(p$year, hi$year)]))
   long$series <- factor(long$series, levels = unique(long$series))
   band$series <- factor(band$series, levels = levels(long$series))
@@ -155,6 +170,16 @@ effcov_fig_national <- function(ec) {
     ggplot2::geom_text(data = ends, ggplot2::aes(label = sprintf("%.1f%%", value)), hjust = -0.25, size = 3,
                        colour = effcov_ink[["primary"]]) +
     ggplot2::scale_colour_manual(values = cols) +
+    (if (!is.null(national_ec)) {
+      n <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+      list(ggplot2::geom_errorbar(data = n, ggplot2::aes(x = 2017, ymin = 100 * lower, ymax = 100 * upper),
+                                  inherit.aes = FALSE, width = 0.15, colour = effcov_ink[["primary"]]),
+           ggplot2::geom_point(data = n, ggplot2::aes(x = 2017, y = 100 * estimate), inherit.aes = FALSE,
+                               shape = 23, size = 2.6, fill = "white", colour = effcov_ink[["primary"]]),
+           ggplot2::annotate("text", x = 2016.8, y = 100 * n$estimate, hjust = 1, vjust = 0.5, size = 3,
+                             colour = effcov_ink[["primary"]], lineheight = 0.9,
+                             label = sprintf("National effective\ncoverage, 2017: %.1f%%", 100 * n$estimate)))
+    }) +
     ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 1), expand = ggplot2::expansion(add = c(0.3, 1.2))) +
     ggplot2::scale_y_continuous(limits = c(0, 60), labels = function(x) paste0(x, "%")) +
     ggplot2::labs(x = NULL, y = "Percentage of people with diabetes or in care") +
@@ -241,19 +266,21 @@ effcov_fig_slopes <- function(joint_primary, comuna_names = NULL, n_label = 2, b
   g
 }
 effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, comuna_names = NULL,
-                                 boot_summaries = list(), dir = "outputs/effcov_paper") {
+                                 boot_summaries = list(), national_ec = NULL, dir = "outputs/effcov_paper") {
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   f <- file.path(dir, c("table1_national_cascade.csv", "table2_change_decomposition.csv",
                         "table3_joint_model_specs.csv", "figure1_national.png",
                         "figure2_regions.png", "figure3_comuna_slopes.png",
-                        "table3_footnote_prevalence_scenarios.csv", "tableS1_national_sensitivity.csv"))
+                        "table3_footnote_prevalence_scenarios.csv", "tableS1_national_sensitivity.csv",
+                        "table1a_national_effective_coverage_2017.csv"))
   utils::write.csv(effcov_table_national(ec), f[1], row.names = FALSE)
   utils::write.csv(effcov_table_change(change_list), f[2], row.names = FALSE)
   utils::write.csv(effcov_table_joint(joint_summary, boot_summaries), f[3], row.names = FALSE)
-  ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
+  ggplot2::ggsave(f[4], effcov_fig_national(ec, national_ec), width = 7, height = 4.5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names, boot_summary = boot_summaries[["primary"]]), width = 6.5, height = 5, dpi = 300, bg = "white")
   utils::write.csv(effcov_table_joint_scenarios(joint_summary), f[7], row.names = FALSE)
   utils::write.csv(effcov_table_sensitivity(ec), f[8], row.names = FALSE)
+  if (!is.null(national_ec)) utils::write.csv(effcov_table_national_ec(national_ec), f[9], row.names = FALSE) else f <- f[-9]
   f
 }
