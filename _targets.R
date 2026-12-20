@@ -814,7 +814,10 @@ list(
 
   # IDF 2027 late-breaking abstract figure (R/15)
   tar_target(effcov_idf_figure,
-             effcov_write_idf_figure(effective_coverage, joint_bootstrap_summary),
+             effcov_write_idf_figure(
+               effective_coverage, joint_bootstrap_summary,
+               national = transform(subset(ens_cascade_2017, group == "All" & indicator == "controlled_treated"),
+                                    year = 2017)),
              format = "file")
   ), packages = c(effcov_packages, "patchwork")),
 
