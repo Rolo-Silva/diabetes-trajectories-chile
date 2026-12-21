@@ -946,12 +946,12 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     if (is.null(psh)) stop("Bootstrap lacks public_share_modelled; rerun national_ec_bootstrap", call. = FALSE)
     e4 <- bars$est[4]; pc4 <- p$controlled / M
     big <- data.frame(x = 4.46, sz = c(3.6, 8, 3.8, 3.6, 8, 3.3),
-                      y = c(2.12, 1.86, 1.82, 1.52, 1.26, 1.22),
+                      y = c(2.26, 2.00, 1.96, 1.51, 1.26, 1.22),
                       vj = c(0, 0, 1, 0, 0, 1),
                       col = c(ink, ink, ink, "#1a9850", "#1a9850", "#1a9850"),
                       label = c("Effective coverage", sprintf("%.1f%%", 100 * nat$estimate),
                                 sprintf("(%.1f\u2013%.1f)", 100 * nat$lower, 100 * nat$upper),
-                                "Public programme", sprintf("%.1f%%", 100 * pubp$estimate),
+                                "Public programme\ncontribution", sprintf("%.1f%%", 100 * pubp$estimate),
                                 sprintf("(%.1f\u2013%.1f); %s million\n%.0f%% (%.0f\u2013%.0f) of\neffective coverage",
                                         100 * pubp$lower, 100 * pubp$upper, f2(p$controlled),
                                         100 * psh$estimate, 100 * psh$lower, 100 * psh$upper)))
