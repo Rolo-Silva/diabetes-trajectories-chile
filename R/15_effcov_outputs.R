@@ -283,7 +283,7 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   if (is.null(national_ec) || is.null(national_boot)) {
     ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
   } else {
-    ggplot2::ggsave(f[4], effcov_fig_idf(ec, national_ec, national_boot), width = 9, height = 4, dpi = 300, bg = "white")
+    ggplot2::ggsave(f[4], effcov_fig_idf(ec, national_ec, national_boot), width = 8, height = 4.5, dpi = 300, bg = "white")
   }
   ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names, boot_summary = boot_summaries[["primary"]]), width = 6.5, height = 5, dpi = 300, bg = "white")
@@ -317,106 +317,66 @@ effcov_national_series <- function(ec, boot, year_ref = 2017) {
              national = n$estimate, national_lower = n$lower, national_upper = n$upper)
 }
 
-# Figure 1 (manuscript and IDF 2027 abstract), legible at small size.
-# Panel A: national effective coverage in 2017 as a stacked bar (share of
-# need controlled in the public programme and outside it; the error bar is
-# the joint bootstrap 95% interval of modelled national coverage) beside
-# the public programme contribution 2014-2025 with its prevalence uncertainty
-# range. Panel B: care coverage and control among people in care (left axis)
-# and estimated need (right axis, millions; 1 million = 40 points).
-# national_ec: output of estimate_ens_national_ec() (group, quantity,
-# estimate, lower, upper).
+# Figure 1 (manuscript and IDF 2027 abstract): every term of the effective
+# coverage formula on one percentage scale, 2014-2025 (Rolando 2026-12-21):
+# modelled national effective coverage (joint bootstrap 95% interval), the
+# public programme contribution E and care coverage C (prevalence
+# uncertainty ranges), glycaemic control among people in care Q (complete
+# count, no interval) and the ENS 2016-17 survey estimate of national
+# effective coverage (95% CI). Lines are labelled at their right end.
+# national_ec: estimate_ens_national_ec(); boot: bootstrap_national_ec().
 effcov_fig_idf <- function(ec, national_ec, boot) {
-  p <- primary_rows(ec); p <- p[p$id_region == "00", ]
+  p <- primary_rows(ec); p <- p[p$id_region == "00", ]; p <- p[order(p$year), ]
   lo <- primary_rows(ec, "ci_high"); lo <- lo[lo$id_region == "00", ]   # higher prevalence, lower coverage
   hi <- primary_rows(ec, "ci_low"); hi <- hi[hi$id_region == "00", ]
-  m <- function(x, col, f = 100) f * x[[col]][match(p$year, x$year)]
-  n <- nrow(p)
-  base <- effcov_theme() + ggplot2::theme(
-    plot.title = ggplot2::element_text(face = "bold", size = 11),
-    axis.text = ggplot2::element_text(size = 9.5), axis.title = ggplot2::element_text(size = 10),
-    legend.position = "none")
-  col_pub <- effcov_colours[["aqua"]]; col_out <- "#b3b3b3"; ink <- effcov_ink[["primary"]]
-
-  # panel A
-  q <- function(x) national_ec[national_ec$group == "All" & national_ec$quantity == x, ]
-  nat <- q("national_ec_treated"); tot <- q("national_controlled_treated_n"); pub_n <- q("public_controlled_n")$estimate
-  y0 <- 2017; need0 <- p$need[p$year == y0]
-  pub <- 100 * pub_n / need0
+  m <- function(x, col) 100 * x[[col]][match(p$year, x$year)]
   ns <- effcov_national_series(ec, boot)
-  out <- 100 * ns$outside[1]
-  out_lo <- 100 * ns$outside_lower[1]; out_hi <- 100 * ns$outside_upper[1]
-  nat_lo <- 100 * ns$national_lower[ns$year == y0]; nat_hi <- 100 * ns$national_upper[ns$year == y0]
-  pub_lo <- m(lo, "effective_coverage")[p$year == y0]; pub_hi <- m(hi, "effective_coverage")[p$year == y0]
-  series <- data.frame(year = p$year, value = 100 * p$effective_coverage,
-                       lo = m(lo, "effective_coverage"), hi = m(hi, "effective_coverage"))
-  natl <- data.frame(year = ns$year, value = 100 * ns$national, lo = 100 * ns$national_lower,
-                     hi = 100 * ns$national_upper)
-  w <- 0.32
-  bars <- data.frame(xmin = y0 - w, xmax = y0 + w, ymin = c(0, pub), ymax = c(pub, pub + out),
-                     part = c("public", "outside"))
-  a <- ggplot2::ggplot() +
-    ggplot2::geom_ribbon(data = natl, ggplot2::aes(year, ymin = lo, ymax = hi), fill = ink, alpha = 0.08) +
-    ggplot2::geom_line(data = natl, ggplot2::aes(year, value), colour = ink, linewidth = 0.8, linetype = "22") +
-    ggplot2::annotate("text", x = 2021.2, y = 32, hjust = 0, size = 3.2, fontface = "bold", colour = ink,
-                      lineheight = 0.85, label = "National effective\ncoverage (modelled)") +
-    ggplot2::geom_ribbon(data = series, ggplot2::aes(year, ymin = lo, ymax = hi), fill = col_pub, alpha = 0.18) +
-    ggplot2::geom_line(data = series, ggplot2::aes(year, value), colour = col_pub, linewidth = 0.9) +
-    ggplot2::geom_point(data = series, ggplot2::aes(year, value), colour = col_pub, size = 1.7) +
-    ggplot2::geom_rect(data = bars, ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = part),
-                       colour = "white", linewidth = 0.4) +
-    ggplot2::scale_fill_manual(values = c(public = col_pub, outside = col_out)) +
-    ggplot2::annotate("errorbar", x = y0, ymin = nat_lo, ymax = nat_hi, width = 0.25,
-                      linewidth = 0.7, colour = ink) +
-    ggplot2::annotate("text", x = y0, y = nat_hi + 1.2, vjust = 0, size = 3.2, fontface = "bold", colour = ink,
-                      lineheight = 0.85,
-                      label = sprintf("National effective coverage, 2017\n%.1f%% (%.1f to %.1f)",
-                                      100 * nat$estimate, 100 * nat$lower, 100 * nat$upper)) +
-    ggplot2::annotate("text", x = y0 - w - 0.15, y = 25, hjust = 1, size = 3, colour = "#555555", fontface = "bold",
-                      lineheight = 0.85,
-                      label = sprintf("Outside the\nprogramme\n%.1f (%.1f to %.1f)", out, out_lo, out_hi)) +
-    ggplot2::annotate("text", x = 2021.2, y = 9, hjust = 0, size = 3.2, fontface = "bold", colour = col_pub,
-                      lineheight = 0.85, label = "Public programme\ncontribution") +
-    ggplot2::annotate("text", x = y0 - w - 0.15, y = 7, hjust = 1, size = 3, colour = col_pub, fontface = "bold", lineheight = 0.85,
-                      label = sprintf("Public programme\n%.1f (%.1f to %.1f)", pub, pub_lo, pub_hi)) +
-    ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 2), expand = ggplot2::expansion(add = c(0.3, 0.3))) +
-    ggplot2::scale_y_continuous(limits = c(0, 48), breaks = seq(0, 40, 10), labels = function(x) paste0(x, "%")) +
-    ggplot2::coord_cartesian(clip = "off") +
-    ggplot2::labs(title = "A  Effective coverage", x = NULL, y = "Share of people with diabetes (15 to 79 years)") +
-    base
-
-  # panel B
-  k <- 40  # percentage points per million people
-  lev <- c("Estimated need", "Care coverage", "Glycaemic control")
-  long <- data.frame(year = rep(p$year, 3), series = factor(rep(lev, each = n), levels = lev),
-                     value = c(k * p$need / 1e6, 100 * p$care_coverage, 100 * p$control_in_care),
-                     lo = c(m(hi, "need", k / 1e6), m(lo, "care_coverage"), rep(NA, n)),
-                     hi = c(m(lo, "need", k / 1e6), m(hi, "care_coverage"), rep(NA, n)))
-  cols <- stats::setNames(c(effcov_ink[["secondary"]], effcov_colours[["blue"]], effcov_colours[["orange"]]), lev)
-  labs_df <- data.frame(year = c(2014, 2019.6, 2014), series = factor(lev, levels = lev), value = c(93, 56, 36),
-                        label = c(sprintf("Estimated need (%.2f million in %d)", p$need[n] / 1e6, max(p$year)),
-                                  "Care coverage", "Glycaemic control"))
-  b <- ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series, linetype = series)) +
+  lev <- c("National effective coverage (modelled)", "Care coverage", "Glycaemic control", "Public contribution")
+  long <- data.frame(year = rep(p$year, 4), series = factor(rep(lev, each = nrow(p)), levels = lev),
+                     value = c(100 * ns$national, 100 * p$care_coverage, 100 * p$control_in_care, 100 * p$effective_coverage),
+                     lo = c(100 * ns$national_lower, m(lo, "care_coverage"), rep(NA, nrow(p)), m(lo, "effective_coverage")),
+                     hi = c(100 * ns$national_upper, m(hi, "care_coverage"), rep(NA, nrow(p)), m(hi, "effective_coverage")))
+  ink <- effcov_ink[["primary"]]
+  cols <- stats::setNames(c(ink, effcov_colours[["blue"]], effcov_colours[["orange"]], effcov_colours[["aqua"]]), lev)
+  last <- long[long$year == max(long$year), ]
+  last$label <- sprintf("%s %.1f%%", c("National effective coverage", "Care coverage", "Glycaemic control", "Public contribution"),
+                        last$value)
+  nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+  sv <- data.frame(year = 2017.3, value = 100 * nat$estimate, lo = 100 * nat$lower, hi = 100 * nat$upper)
+  ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series)) +
     ggplot2::geom_ribbon(data = long[!is.na(long$lo), ], ggplot2::aes(ymin = lo, ymax = hi, fill = series),
-                         colour = NA, alpha = 0.15) +
-    ggplot2::geom_line(linewidth = 0.9) +
-    ggplot2::geom_point(size = 1.7) +
-    ggplot2::geom_text(data = labs_df, ggplot2::aes(year, value, label = label, colour = series),
-                       inherit.aes = FALSE, hjust = 0, size = 3.2, fontface = "bold") +
+                         colour = NA, alpha = 0.13) +
+    ggplot2::geom_line(ggplot2::aes(linetype = series), linewidth = 0.9) +
+    ggplot2::geom_point(size = 1.5) +
+    ggplot2::geom_errorbar(data = sv, ggplot2::aes(x = year, ymin = lo, ymax = hi), inherit.aes = FALSE,
+                           width = 0.25, linewidth = 0.7, colour = ink) +
+    ggplot2::geom_point(data = sv, ggplot2::aes(year, value), inherit.aes = FALSE, shape = 23, size = 3,
+                        fill = "white", colour = ink, stroke = 1) +
+    ggplot2::annotate("segment", x = sv$year, xend = sv$year, y = sv$lo - 0.5, yend = 12.5, colour = ink,
+                      linewidth = 0.3, linetype = "dotted") +
+    ggplot2::annotate("text", x = sv$year, y = 11.5, vjust = 1, size = 3, colour = ink, lineheight = 0.9,
+                      label = sprintf("Survey estimate, 2017\n%.1f%% (%.1f to %.1f)", sv$value, sv$lo, sv$hi)) +
+    ggplot2::geom_text(data = last, ggplot2::aes(x = year + 0.25, label = label), hjust = 0, size = 3.2,
+                       fontface = "bold", show.legend = FALSE) +
+    ggplot2::annotate("label", x = 2013.8, y = 69, hjust = 0, vjust = 1, size = 3, colour = ink, linewidth = 0,
+                      fill = "white", lineheight = 0.95,
+                      label = paste("Public contribution = care coverage \u00d7 glycaemic control",
+                                    "National effective coverage = public contribution + care outside the programme",
+                                    sep = "\n")) +
     ggplot2::scale_colour_manual(values = cols) + ggplot2::scale_fill_manual(values = cols) +
-    ggplot2::scale_linetype_manual(values = stats::setNames(c("22", "solid", "solid"), lev)) +
-    ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 2), expand = ggplot2::expansion(add = c(0.3, 0.3))) +
-    ggplot2::scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 20), labels = function(x) paste0(x, "%"),
-                                sec.axis = ggplot2::sec_axis(~ . / k, breaks = seq(0, 2.5, 0.5),
-                                                             name = "Estimated need (millions)")) +
-    ggplot2::labs(title = "B  Public programme", x = NULL, y = "Coverage or control") +
-    base + ggplot2::theme(axis.title.y.right = ggplot2::element_text(colour = effcov_ink[["secondary"]]))
-  patchwork::wrap_plots(a, b, ncol = 2)
+    ggplot2::scale_linetype_manual(values = stats::setNames(c("22", "solid", "solid", "solid"), lev)) +
+    ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 1), expand = ggplot2::expansion(add = c(0.3, 0.3))) +
+    ggplot2::scale_y_continuous(limits = c(0, 70), breaks = seq(0, 70, 10), labels = function(x) paste0(x, "%")) +
+    ggplot2::coord_cartesian(xlim = c(2014, 2025), clip = "off") +
+    ggplot2::labs(x = NULL, y = "Share (%)") +
+    effcov_theme() +
+    ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(8, 175, 5, 5),
+                   axis.text = ggplot2::element_text(size = 9.5))
 }
 
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png") {
   set.seed(2027)  # no random step; fixed for the project rule
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
-  ggplot2::ggsave(file, effcov_fig_idf(ec, national_ec, boot), width = 9, height = 4, dpi = 300, bg = "white")
+  ggplot2::ggsave(file, effcov_fig_idf(ec, national_ec, boot), width = 8, height = 4.5, dpi = 300, bg = "white")
   file
 }
