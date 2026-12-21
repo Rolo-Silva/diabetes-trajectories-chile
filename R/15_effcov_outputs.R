@@ -797,44 +797,55 @@ effcov_snapshot_2017 <- function(ec, national_ec, boot, cascade, year = 2017) {
 }
 effcov_ci <- function(e, l, u) sprintf("%.1f%% (95%% CI %.1f to %.1f)", 100 * e, 100 * l, 100 * u)
 
-# Option 1: care cascade bars, 2017
-effcov_fig_cascade_2017 <- function(ec, national_ec, boot, cascade) {
-  s <- effcov_snapshot_2017(ec, national_ec, boot, cascade)
+# Option 1: care cascade bars, 2017, in people (thousands). Counts: need and
+# the survey shares times modelled need (joint bootstrap 95% intervals); the
+# public programme part is the REM count (complete count, no interval); the
+# part outside it is the survey count of treated with HbA1c < 7% minus the
+# REM count. Secondary labels: % of people with diabetes (survey, 95% CI).
+effcov_fig_cascade_2017 <- function(ec, national_ec, boot, cascade, year = 2017) {
+  s <- effcov_snapshot_2017(ec, national_ec, boot, cascade, year)
+  b <- function(q) { r <- boot[boot$quantity == q & boot$year == year, ]
+    if (nrow(r) != 1) stop("Bootstrap lacks ", q, " for ", year, "; rerun national_ec_bootstrap", call. = FALSE); r }
+  p <- primary_rows(ec); p <- p[p$id_region == "00" & p$year == year, ]
+  nd <- b("need"); dg <- b("diagnosed_n"); tr <- b("treated_n"); tc <- b("national_treated_controlled_n"); ou <- b("outside_programme_n")
+  K <- 1e3
   st <- c("People with diabetes", "Diagnosed\n(told by a health\nprofessional)", "Receiving\ntreatment",
           "Treated with\nHbA1c below 7%\n(effective coverage)")
-  bars <- data.frame(stage = factor(st, st),
-                     est = c(1, s$diagnosed$estimate, s$treated$estimate, s$controlled$estimate),
-                     lo = c(NA, s$diagnosed$lower, s$treated$lower, s$controlled$lower),
-                     hi = c(NA, s$diagnosed$upper, s$treated$upper, s$controlled$upper))
+  bars <- data.frame(x = 1:4, est = c(nd$estimate, dg$estimate, tr$estimate, tc$estimate) / K,
+                     lo = c(nd$lower, dg$lower, tr$lower, tc$lower) / K, hi = c(nd$upper, dg$upper, tr$upper, tc$upper) / K,
+                     pct = c(NA, s$diagnosed$estimate, s$treated$estimate, s$controlled$estimate),
+                     plo = c(NA, s$diagnosed$lower, s$treated$lower, s$controlled$lower),
+                     phi = c(NA, s$diagnosed$upper, s$treated$upper, s$controlled$upper))
+  bars$label <- sprintf("%s\n(%s to %s)%s", format(round(bars$est), big.mark = ",", trim = TRUE), format(round(bars$lo), big.mark = ",", trim = TRUE),
+                        format(round(bars$hi), big.mark = ",", trim = TRUE),
+                        ifelse(is.na(bars$pct), "\n100%", sprintf("\n%.1f%% (%.1f to %.1f)", 100 * bars$pct, 100 * bars$plo, 100 * bars$phi)))
   l_pub <- "In the public programme"; l_out <- "Outside the public programme"
-  seg <- data.frame(stage = factor(c(st[1:3], st[4], st[4]), st),
-                    part = factor(c(rep("all", 3), l_pub, l_out), c(l_out, l_pub, "all")),
-                    y = c(bars$est[1:3], s$public$estimate, s$outside$estimate))
-  bars$label <- ifelse(is.na(bars$lo), "100%", sprintf("%.1f%%\n(%.1f to %.1f)", 100 * bars$est, 100 * bars$lo, 100 * bars$hi))
-  segl <- data.frame(stage = st[4], y = c(s$public$estimate / 2, s$public$estimate + s$outside$estimate / 2),
-                     label = c(sprintf("Public\nprogramme\n%.1f\n(%.1f to %.1f)", 100 * s$public$estimate, 100 * s$public$lower, 100 * s$public$upper),
-                               sprintf("Outside %.1f\n(%.1f to %.1f)", 100 * s$outside$estimate, 100 * s$outside$lower, 100 * s$outside$upper)))
+  pub_n <- p$controlled / K; out_n <- ou$estimate / K
+  if (abs(pub_n + out_n - bars$est[4]) > 1e-6) stop("Public and outside parts do not add to the bar", call. = FALSE)
+  seg <- data.frame(x = c(1:3, 4, 4), part = factor(c(rep("all", 3), l_pub, l_out), c(l_out, l_pub, "all")),
+                    y = c(bars$est[1:3], pub_n, out_n))
+  segl <- data.frame(x = 4, y = c(pub_n / 2, pub_n + out_n / 2),
+                     label = c(sprintf("Public programme\n%s\n%.1f%%\n(%.1f to %.1f)", format(round(pub_n), big.mark = ",", trim = TRUE),
+                                       100 * s$public$estimate, 100 * s$public$lower, 100 * s$public$upper),
+                               sprintf("Outside\n%s (%s to %s)\n%.1f%% (%.1f to %.1f)", format(round(out_n), big.mark = ",", trim = TRUE),
+                                       format(round(ou$lower / K), big.mark = ",", trim = TRUE), format(round(ou$upper / K), big.mark = ",", trim = TRUE),
+                                       100 * s$outside$estimate, 100 * s$outside$lower, 100 * s$outside$upper)))
   fills <- c(all = "#9e9e9e", stats::setNames(c("#1a9850", "#a6d96a"), c(l_pub, l_out)))
   ink <- effcov_ink[["primary"]]
   ggplot2::ggplot() +
-    ggplot2::geom_col(data = seg, ggplot2::aes(as.numeric(stage), 100 * y, fill = part), width = 0.62, colour = "white", linewidth = 0.4) +
-    ggplot2::geom_errorbar(data = bars[!is.na(bars$lo), ],
-                           ggplot2::aes(as.numeric(stage) + ifelse(as.numeric(stage) == 4, 0.38, 0), ymin = 100 * lo, ymax = 100 * hi),
+    ggplot2::geom_col(data = seg, ggplot2::aes(x, y, fill = part), width = 0.62, colour = "white", linewidth = 0.4) +
+    ggplot2::geom_errorbar(data = bars, ggplot2::aes(x + ifelse(x == 4, 0.38, 0), ymin = lo, ymax = hi),
                            width = 0.1, linewidth = 0.5, colour = ink) +
-    ggplot2::geom_text(data = bars, ggplot2::aes(as.numeric(stage), 100 * pmax(est, hi, na.rm = TRUE) + 2, label = label),
-                       vjust = 0, size = 3.3, lineheight = 0.9, colour = ink) +
-    ggplot2::geom_text(data = segl, ggplot2::aes(4, 100 * y, label = label), size = 2.8, lineheight = 0.9,
-                       colour = c("white", ink)) +
-    ggplot2::scale_x_continuous(breaks = 1:4, labels = st, expand = ggplot2::expansion(add = 0.5)) +
+    ggplot2::geom_text(data = bars, ggplot2::aes(x, hi + 25, label = label), vjust = 0, size = 3.1, lineheight = 0.9, colour = ink) +
+    ggplot2::geom_text(data = segl, ggplot2::aes(x, y, label = label), size = 2.5, lineheight = 0.88, colour = c("white", ink)) +
     ggplot2::scale_fill_manual(values = fills, guide = "none") +
-    ggplot2::scale_y_continuous(limits = c(0, 115), breaks = seq(0, 100, 20), labels = function(x) paste0(x, "%"),
+    ggplot2::scale_x_continuous(breaks = 1:4, labels = st, expand = ggplot2::expansion(add = 0.5)) +
+    ggplot2::scale_y_continuous(limits = c(0, max(bars$hi) * 1.22), labels = function(x) format(x, big.mark = ",", trim = TRUE),
                                 expand = c(0, 0)) +
-    ggplot2::labs(title = "Diabetes care in Chile, 2017: of every 100 people with diabetes aged 15 to 79",
-                  subtitle = paste0("National health survey 2016-17, with 95% confidence intervals. The last bar's parts\n",
-                                    "(public programme records and the remainder outside it) add to ",
-                                    sprintf("%.1f%%", 100 * (s$public$estimate + s$outside$estimate)),
-                                    " because need is modelled from age and sex groups."),
-                  x = NULL, y = "% of people with diabetes") +
+    ggplot2::labs(title = sprintf("People with diabetes aged 15 to 79 in Chile, %d: care cascade", year),
+                  subtitle = paste0("Thousands of people, with 95% intervals; below each count, % of people with diabetes.\n",
+                                    "National health survey 2016-17 and population estimates; the public programme count is a complete record (no interval)."),
+                  x = NULL, y = "Thousands of people") +
     effcov_theme() +
     ggplot2::theme(panel.grid.major.x = ggplot2::element_blank(), plot.title = ggplot2::element_text(face = "bold", size = 11),
                    plot.subtitle = ggplot2::element_text(size = 8.5), axis.text.x = ggplot2::element_text(size = 9.5, colour = ink))
@@ -885,7 +896,7 @@ effcov_fig1 <- function(ec, national_ec, boot, style = "two_panel", cascade = NU
          need_split = effcov_fig_need(ec, national_ec, boot, split_unmet = TRUE),
          stop("Unknown Figure 1 style: ", style, call. = FALSE))
 }
-effcov_fig1_size <- function(style) switch(style, two_panel = c(10, 5.6), cascade_2017 = c(8, 5.6), icons_2017 = c(9.5, 6), c(10, 5.8))
+effcov_fig1_size <- function(style) switch(style, two_panel = c(10, 5.6), cascade_2017 = c(8.5, 6), icons_2017 = c(9.5, 6), c(10, 5.8))
 
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png",
                                     style = "two_panel", cascade = NULL) {

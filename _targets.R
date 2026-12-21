@@ -837,7 +837,7 @@ list(
   # HbA1c < 7% and not enrolled), "cascade_2017" (ENS 2017 care cascade
   # bars) or "icons_2017" (100-person icon array, 2017)
   # Set with Sys.setenv(EFFCOV_FIG1_STYLE = "...") before tar_make(); checked every run
-  tar_target(effcov_fig1_style, Sys.getenv("EFFCOV_FIG1_STYLE", "two_panel"), cue = tar_cue("always")),
+  tar_target(effcov_fig1_style, Sys.getenv("EFFCOV_FIG1_STYLE", "cascade_2017"), cue = tar_cue("always")),
 
   # Tables 1-3 and Figures 1-3 (R/15) in outputs/effcov_paper/
   tar_target(effcov_paper_files,

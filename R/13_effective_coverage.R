@@ -597,6 +597,8 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
   prev_ec <- sw(d$ec_treated) / colSums(W)
   prev_ec_non_fonasa <- sw(d$ec_treated * (d$insurance != "FONASA")) / colSums(W)
   ec_ratio <- sw(d$ec_treated) / sw(d$fpg_or_dx)
+  dx_ratio <- sw(d$fpg_or_dx * d$dx) / sw(d$fpg_or_dx)              # diagnosed among people with diabetes
+  tr_ratio <- sw(d$fpg_or_dx * d$treated_any) / sw(d$fpg_or_dx)     # any treatment among people with diabetes
 
   # 2010 cells, drawn independently (column 1 = published value)
   r10 <- report2010$prevalence[report2010$prevalence$definition == "fpg_or_dx", ]
@@ -649,6 +651,10 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
     summ("outside_programme_points", year_ref, outside),
     summ("outside_non_fonasa_points", year_ref, outside_non_fonasa),
     summ("outside_fonasa_points", year_ref, outside_fonasa),
+    # care cascade in people (reference year): survey shares x modelled need
+    summ("diagnosed_n", year_ref, dx_ratio * need[iref, ]),
+    summ("treated_n", year_ref, tr_ratio * need[iref, ]),
+    summ("outside_programme_n", year_ref, treated_controlled_n - pub_ref),
     summ("need", years, need),
     summ("public_contribution", years, public),
     summ("national_ec_modelled", years, national),
