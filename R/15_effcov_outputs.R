@@ -382,6 +382,113 @@ effcov_fig_idf <- function(ec, national_ec, boot) {
                    axis.text = ggplot2::element_text(size = 9.5))
 }
 
+# Figure 1 alternatives (Rolando 2026-12-21: one denominator, readable by a
+# non-expert). Both show the national cascade 2014-2025, ages 15-79.
+# effcov_fig_cascade_pct(): % of all people with diabetes who are enrolled
+#   in the public programme (care coverage, prevalence range), enrolled with
+#   HbA1c < 7% (public contribution, prevalence range) and treated with
+#   HbA1c < 7% in any care (modelled national effective coverage, joint
+#   bootstrap interval), the ENS 2017 estimate (95% CI); control among the
+#   enrolled is written as a ratio, not drawn on the same axis.
+# effcov_fig_cascade_n(): the same in millions of people: people with
+#   diabetes (need, prevalence range), enrolled and enrolled with HbA1c < 7%
+#   (complete counts), treated with HbA1c < 7% (modelled, joint bootstrap),
+#   the ENS 2017 count (bootstrap interval).
+effcov_cascade_data <- function(ec, boot) {
+  p <- primary_rows(ec); p <- p[p$id_region == "00", ]; p <- p[order(p$year), ]
+  lo <- primary_rows(ec, "ci_high"); lo <- lo[lo$id_region == "00", ]   # higher prevalence: more need, lower coverage
+  hi <- primary_rows(ec, "ci_low"); hi <- hi[hi$id_region == "00", ]
+  ns <- effcov_national_series(ec, boot)
+  nn <- boot[boot$quantity == "national_treated_controlled_n_modelled", ]
+  list(p = p, lo = lo[match(p$year, lo$year), ], hi = hi[match(p$year, hi$year), ], ns = ns,
+       nn = if (nrow(nn)) nn[match(p$year, nn$year), ] else NULL)
+}
+
+effcov_cascade_plot <- function(long, last, point, ylab, ylim, title, extra = NULL) {
+  lev <- levels(long$series)
+  cols <- stats::setNames(c(effcov_ink[["secondary"]], effcov_colours[["blue"]], effcov_ink[["primary"]],
+                            effcov_colours[["aqua"]])[seq_along(lev)], lev)
+  if (length(lev) == 3) cols <- stats::setNames(c(effcov_colours[["blue"]], effcov_ink[["primary"]], effcov_colours[["aqua"]]), lev)
+  ink <- effcov_ink[["primary"]]
+  g <- ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series)) +
+    ggplot2::geom_ribbon(data = long[!is.na(long$lo), ], ggplot2::aes(ymin = lo, ymax = hi, fill = series),
+                         colour = NA, alpha = 0.13) +
+    ggplot2::geom_line(ggplot2::aes(linetype = series), linewidth = 0.9) +
+    ggplot2::geom_point(size = 1.5) +
+    ggplot2::geom_errorbar(data = point, ggplot2::aes(x = year, ymin = lo, ymax = hi), inherit.aes = FALSE,
+                           width = 0.25, linewidth = 0.7, colour = ink) +
+    ggplot2::geom_point(data = point, ggplot2::aes(year, value), inherit.aes = FALSE, shape = 23, size = 3,
+                        fill = "white", colour = ink, stroke = 1) +
+    ggplot2::annotate("text", x = point$year, y = point$lab_y, vjust = 1, size = 3, colour = ink, lineheight = 0.9,
+                      label = point$label) +
+    ggplot2::geom_text(data = last, ggplot2::aes(x = year + 0.25, y = value + dy, label = label), hjust = 0,
+                       size = 3.2, fontface = "bold", lineheight = 0.9, show.legend = FALSE) +
+    ggplot2::scale_colour_manual(values = cols) + ggplot2::scale_fill_manual(values = cols) +
+    ggplot2::scale_linetype_manual(values = stats::setNames(ifelse(grepl("any care", lev), "22", "solid"), lev)) +
+    ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 1), expand = ggplot2::expansion(add = c(0.3, 0.3))) +
+    ggplot2::coord_cartesian(xlim = c(2014, 2025), ylim = ylim, clip = "off") +
+    ggplot2::labs(title = title, x = NULL, y = ylab) +
+    effcov_theme() +
+    ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(8, 215, 5, 5),
+                   plot.title = ggplot2::element_text(face = "bold", size = 11),
+                   axis.text = ggplot2::element_text(size = 9.5))
+  if (!is.null(extra)) g <- g + extra
+  g
+}
+
+effcov_fig_cascade_pct <- function(ec, national_ec, boot) {
+  d <- effcov_cascade_data(ec, boot); p <- d$p; n <- nrow(p)
+  lev <- c("Enrolled in the public programme", "Treated with HbA1c <7%, any care (modelled)",
+           "Enrolled with HbA1c <7%")
+  long <- data.frame(year = rep(p$year, 3), series = factor(rep(lev, each = n), levels = lev),
+                     value = 100 * c(p$care_coverage, d$ns$national, p$effective_coverage),
+                     lo = 100 * c(d$lo$care_coverage, d$ns$national_lower, d$lo$effective_coverage),
+                     hi = 100 * c(d$hi$care_coverage, d$ns$national_upper, d$hi$effective_coverage))
+  last <- long[long$year == max(p$year), ]
+  last$label <- sprintf("%s\n%.1f%%", sub(", any care", ",\nany care", lev), last$value); last$dy <- 0
+  nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+  pt <- data.frame(year = 2017.3, value = 100 * nat$estimate, lo = 100 * nat$lower, hi = 100 * nat$upper, lab_y = 11)
+  pt$label <- sprintf("Measured in the 2017 survey\n%.1f%% (%.1f to %.1f)", pt$value, pt$lo, pt$hi)
+  q1 <- 100 * p$control_in_care[1]; qn <- 100 * p$control_in_care[n]
+  extra <- list(
+    ggplot2::annotate("segment", x = pt$year, xend = pt$year, y = pt$lo - 0.5, yend = 12, colour = effcov_ink[["primary"]],
+                      linewidth = 0.3, linetype = "dotted"),
+    ggplot2::annotate("label", x = 2013.8, y = 69, hjust = 0, vjust = 1, size = 3.1, linewidth = 0, fill = "white",
+                      lineheight = 0.95, colour = effcov_ink[["primary"]],
+                      label = sprintf(paste0("Of those enrolled, %.0f%% had HbA1c <7%% in %d and %.0f%% in %d.\n",
+                                             "Shaded bands and the bar: 95%% uncertainty intervals."),
+                                      q1, min(p$year), qn, max(p$year))),
+    ggplot2::scale_y_continuous(breaks = seq(0, 70, 10), labels = function(x) paste0(x, "%")))
+  effcov_cascade_plot(long, last, pt, "% of all people with diabetes", c(0, 70),
+                      "Out of all people with diabetes in Chile (national, ages 15 to 79)", extra)
+}
+
+effcov_fig_cascade_n <- function(ec, national_ec, boot) {
+  d <- effcov_cascade_data(ec, boot); p <- d$p; n <- nrow(p)
+  if (is.null(d$nn)) stop("boot lacks national_treated_controlled_n_modelled; rerun national_ec_bootstrap", call. = FALSE)
+  lev <- c("People with diabetes", "Enrolled in the public programme", "Treated with HbA1c <7%, any care (modelled)",
+           "Enrolled with HbA1c <7%")
+  long <- data.frame(year = rep(p$year, 4), series = factor(rep(lev, each = n), levels = lev),
+                     value = c(p$need, p$in_care, d$nn$estimate, p$controlled) / 1e6,
+                     lo = c(d$hi$need, rep(NA, n), d$nn$lower, rep(NA, n)) / 1e6,
+                     hi = c(d$lo$need, rep(NA, n), d$nn$upper, rep(NA, n)) / 1e6)
+  last <- long[long$year == max(p$year), ]
+  last$label <- sprintf("%s\n%.2f million", sub(", any care", ",\nany care", lev), last$value)
+  last$dy <- c(0, 0, 0.1, -0.1)
+  tc <- boot[boot$quantity == "national_treated_controlled_n" & boot$year == 2017, ]
+  pt <- data.frame(year = 2017.3, value = tc$estimate / 1e6, lo = tc$lower / 1e6, hi = tc$upper / 1e6, lab_y = 0.25)
+  pt$label <- sprintf("Measured in the 2017 survey\n%.2f million (%.2f to %.2f)", pt$value, pt$lo, pt$hi)
+  extra <- list(
+    ggplot2::annotate("segment", x = pt$year, xend = pt$year, y = pt$lo - 0.01, yend = 0.27, colour = effcov_ink[["primary"]],
+                      linewidth = 0.3, linetype = "dotted"),
+    ggplot2::annotate("label", x = 2013.8, y = 2.75, hjust = 0, vjust = 1, size = 3.1, linewidth = 0, fill = "white",
+                      lineheight = 0.95, colour = effcov_ink[["primary"]],
+                      label = "Shaded bands and the bar: 95% uncertainty intervals.\nEnrolled counts are complete registers (no interval)."),
+    ggplot2::scale_y_continuous(breaks = seq(0, 2.5, 0.5), labels = function(x) format(x, nsmall = 1)))
+  effcov_cascade_plot(long, last, pt, "Millions of people", c(0, 2.75),
+                      "People with diabetes in Chile and their care (national, ages 15 to 79)", extra)
+}
+
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png") {
   set.seed(2027)  # no random step; fixed for the project rule
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)

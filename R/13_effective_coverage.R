@@ -651,7 +651,8 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
     summ("outside_fonasa_points", year_ref, outside_fonasa),
     summ("need", years, need),
     summ("public_contribution", years, public),
-    summ("national_ec_modelled", years, national))
+    summ("national_ec_modelled", years, national),
+    summ("national_treated_controlled_n_modelled", years, national * need))
   # correlation of the two parts in the reference year (what the earlier
   # independent combination ignored)
   attr(out, "cor_public_outside_ref") <- stats::cor(public[iref, -1], outside[-1])
