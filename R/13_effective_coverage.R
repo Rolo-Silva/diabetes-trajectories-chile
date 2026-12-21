@@ -652,7 +652,11 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
     summ("need", years, need),
     summ("public_contribution", years, public),
     summ("national_ec_modelled", years, national),
-    summ("national_treated_controlled_n_modelled", years, national * need))
+    summ("national_treated_controlled_n_modelled", years, national * need),
+    # layers of need for the need / met need / unmet need figure (shares of need)
+    summ("unmet_points", years, 1 - national),
+    summ("enrolled_not_controlled_points", years, (ecn$in_care - ecn$controlled) / need),
+    summ("not_enrolled_unmet_points", years, sweep(1 - ecn$in_care / need, 2, outside, "-")))
   # correlation of the two parts in the reference year (what the earlier
   # independent combination ignored)
   attr(out, "cor_public_outside_ref") <- stats::cor(public[iref, -1], outside[-1])

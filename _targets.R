@@ -832,6 +832,11 @@ list(
     f
   }, format = "file"),
 
+  # Figure 1 style (paper and IDF abstract): "two_panel", "need" (need, met
+  # and unmet need) or "need_split" (unmet need split into enrolled without
+  # HbA1c < 7% and not enrolled)
+  tar_target(effcov_fig1_style, "two_panel"),
+
   # Tables 1-3 and Figures 1-3 (R/15) in outputs/effcov_paper/
   tar_target(effcov_paper_files,
              effcov_write_outputs(
@@ -844,7 +849,8 @@ list(
                                      exclude_over_need = joint_bootstrap_exclude_summary,
                                      servicio = joint_bootstrap_servicio_summary),
                national_ec = ens_national_ec,
-               national_boot = national_ec_bootstrap
+               national_boot = national_ec_bootstrap,
+               fig1_style = effcov_fig1_style
              ),
              format = "file"),
 
@@ -859,7 +865,8 @@ list(
 
   # IDF 2027 late-breaking abstract figure (R/15)
   tar_target(effcov_idf_figure,
-             effcov_write_idf_figure(effective_coverage, ens_national_ec, national_ec_bootstrap),
+             effcov_write_idf_figure(effective_coverage, ens_national_ec, national_ec_bootstrap,
+                                     style = effcov_fig1_style),
              format = "file")
   ), packages = c(effcov_packages, "patchwork")),
 

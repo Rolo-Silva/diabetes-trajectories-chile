@@ -269,7 +269,8 @@ effcov_fig_slopes <- function(joint_primary, comuna_names = NULL, n_label = 2, b
   g
 }
 effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, comuna_names = NULL,
-                                 boot_summaries = list(), national_ec = NULL, national_boot = NULL, dir = "outputs/effcov_paper") {
+                                 boot_summaries = list(), national_ec = NULL, national_boot = NULL,
+                                 fig1_style = "two_panel", dir = "outputs/effcov_paper") {
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   f <- file.path(dir, c("table1_national_cascade.csv", "table2_change_decomposition.csv",
                         "table3_joint_model_specs.csv", "figure1_national.png",
@@ -283,7 +284,8 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   if (is.null(national_ec) || is.null(national_boot)) {
     ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
   } else {
-    ggplot2::ggsave(f[4], effcov_fig_two_panel(ec, national_ec, national_boot), width = 10, height = 5.6, dpi = 300, bg = "white")
+    sz <- effcov_fig1_size(fig1_style)
+    ggplot2::ggsave(f[4], effcov_fig1(ec, national_ec, national_boot, fig1_style), width = sz[1], height = sz[2], dpi = 300, bg = "white")
   }
   ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names, boot_summary = boot_summaries[["primary"]]), width = 6.5, height = 5, dpi = 300, bg = "white")
@@ -686,9 +688,111 @@ effcov_fig_two_panel <- function(ec, national_ec, boot) {
                    axis.text = ggplot2::element_text(size = 9.5))
 }
 
-effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png") {
+# effcov_fig_need(): need, met need and unmet need, ages 15-79, in millions of
+# people, as stacked areas 2014-2025. The top edge is need (all people with
+# diabetes) with its 95% uncertainty range (prevalence range, dashed). Met
+# need = treated with HbA1c < 7%: enrolled in the public programme (REM
+# count) plus outside the programme (modelled national minus public).
+# split_unmet = TRUE splits unmet need into enrolled without HbA1c < 7% and
+# not enrolled (need minus enrolled minus the outside part). Labels: % of
+# need with 95% intervals (joint bootstrap; prevalence range for the public
+# layers when the bootstrap lacks a quantity).
+effcov_fig_need <- function(ec, national_ec, boot, split_unmet = FALSE, label_years = c(2014, 2017, 2025)) {
+  d <- effcov_cascade_data(ec, boot); p <- d$p
+  if (is.null(d$nn)) stop("boot lacks national_treated_controlled_n_modelled; rerun national_ec_bootstrap", call. = FALSE)
+  M <- 1e6
+  pub <- p$controlled; nat_n <- d$nn$estimate; out <- nat_n - pub
+  l_pub <- "Met need, public programme:\nenrolled with HbA1c below 7%"
+  l_out <- "Met need outside the public\nprogramme: treated with\nHbA1c below 7% (modelled)"
+  l_un <- "Unmet need: not treated,\nor treated with HbA1c 7% or more"
+  l_enc <- "Unmet need: enrolled in the\nprogramme, HbA1c not below 7%"
+  l_nen <- "Unmet need: not enrolled and\nnot controlled outside it"
+  if (split_unmet) {
+    enc <- p$in_care - pub; nen <- p$need - p$in_care - out
+    if (any(nen < 0)) stop("Not-enrolled unmet need is negative in ", paste(p$year[nen < 0], collapse = ", "), call. = FALSE)
+    lay <- list(pub, out, enc, nen); labs <- c(l_pub, l_out, l_enc, l_nen)
+    fills <- c(effcov_colours[["aqua"]], "#fdae6b", "#9ecae1", "#d9d9d9")
+  } else {
+    lay <- list(pub, out, p$need - nat_n); labs <- c(l_pub, l_out, l_un)
+    fills <- c(effcov_colours[["aqua"]], "#fdae6b", "#d9d9d9")
+  }
+  if (any(abs(Reduce(`+`, lay) / p$need - 1) > 1e-8)) stop("Layers do not sum to need", call. = FALSE)
+  k <- length(lay); top <- Reduce(`+`, lay, accumulate = TRUE); bot <- c(list(0 * pub), top[-k])
+  area <- do.call(rbind, lapply(seq_len(k), function(i) data.frame(year = p$year, ymin = bot[[i]] / M, ymax = top[[i]] / M,
+                                                                  layer = factor(labs[i], labs))))
+  # % of need with 95% intervals, by layer
+  bq <- function(q) { b <- boot[boot$quantity == q, ]; if (nrow(b)) b[match(p$year, b$year), ] else NULL }
+  share <- function(i) {
+    pick <- function(est, lo, hi) data.frame(est = est, lo = lo, hi = hi)
+    switch(c("pub", "out", if (split_unmet) c("enc", "nen") else "un")[i],
+      pub = { b <- bq("public_contribution"); if (!is.null(b)) pick(b$estimate, b$lower, b$upper) else
+                pick(p$effective_coverage, d$lo$effective_coverage, d$hi$effective_coverage) },
+      out = { b <- boot[boot$quantity == "outside_programme_points", ]
+              pick(rep(b$estimate, nrow(p)), rep(b$lower, nrow(p)), rep(b$upper, nrow(p))) },
+      un  = { b <- bq("unmet_points"); if (!is.null(b)) pick(b$estimate, b$lower, b$upper) else
+                pick(1 - d$ns$national, 1 - d$ns$national_upper, 1 - d$ns$national_lower) },
+      enc = { b <- bq("enrolled_not_controlled_points"); if (!is.null(b)) pick(b$estimate, b$lower, b$upper) else
+                pick(p$care_coverage - p$effective_coverage, d$lo$care_coverage - d$lo$effective_coverage,
+                     d$hi$care_coverage - d$hi$effective_coverage) },
+      nen = { b <- bq("not_enrolled_unmet_points"); if (!is.null(b)) pick(b$estimate, b$lower, b$upper) else
+                pick(nen / p$need, NA, NA) })
+  }
+  fmt <- function(s) ifelse(is.na(s$lo), sprintf("%.1f%%", 100 * s$est),
+                            sprintf("%.1f%% (%.1f to %.1f)", 100 * s$est, 100 * s$lo, 100 * s$hi))
+  txt <- do.call(rbind, lapply(seq_len(k), function(i) {
+    s <- share(i); j <- match(label_years, p$year)
+    data.frame(year = label_years, y = (bot[[i]][j] + top[[i]][j]) / 2 / M, label = fmt(s[j, ]))
+  }))
+  txt$x <- txt$year + ifelse(txt$year == min(p$year), 0.1, ifelse(txt$year == max(p$year), -0.1, 0.25))
+  txt$hjust <- ifelse(txt$year == max(p$year), 1, 0)
+  side <- data.frame(y = (vapply(bot, `[`, 0, nrow(p)) + vapply(top, `[`, 0, nrow(p))) / 2 / M, label = labs)
+  nd <- data.frame(year = p$year, need = p$need / M, lo = d$hi$need / M, hi = d$lo$need / M)
+  tc <- boot[boot$quantity == "national_treated_controlled_n" & boot$year == 2017, ]
+  ens <- data.frame(year = 2017, value = tc$estimate / M, lo = tc$lower / M, hi = tc$upper / M)
+  nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+  ink <- effcov_ink[["primary"]]
+  ggplot2::ggplot() +
+    ggplot2::geom_ribbon(data = area, ggplot2::aes(year, ymin = ymin, ymax = ymax, fill = layer), colour = "white", linewidth = 0.5) +
+    ggplot2::geom_line(data = nd, ggplot2::aes(year, lo), linetype = "22", linewidth = 0.4, colour = ink) +
+    ggplot2::geom_line(data = nd, ggplot2::aes(year, hi), linetype = "22", linewidth = 0.4, colour = ink) +
+    ggplot2::geom_line(data = nd, ggplot2::aes(year, need), linewidth = 0.8, colour = ink) +
+    ggplot2::geom_text(data = txt, ggplot2::aes(x, y, label = label, hjust = hjust), size = 2.7, colour = ink) +
+    ggplot2::geom_errorbar(data = ens, ggplot2::aes(x = year, ymin = lo, ymax = hi), width = 0.18, linewidth = 0.5, colour = ink) +
+    ggplot2::geom_point(data = ens, ggplot2::aes(year, value), shape = 23, size = 2.6, fill = "white", colour = ink, stroke = 0.9) +
+    ggplot2::annotate("text", x = max(p$year) + 0.25, y = nd$need[nrow(nd)], hjust = 0, vjust = 0.5, size = 3.1, fontface = "bold",
+                      lineheight = 0.9, colour = ink,
+                      label = sprintf("Need: all people with\ndiabetes, %.2f million\nin %d (dashed: 95%% range)", nd$need[nrow(nd)], max(p$year))) +
+    ggplot2::geom_text(data = side, ggplot2::aes(x = max(p$year) + 0.25, y = y, label = label), hjust = 0, size = 2.9,
+                       lineheight = 0.9, colour = ink) +
+    ggplot2::scale_fill_manual(values = stats::setNames(fills, labs), guide = "none") +
+    ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 1), expand = c(0, 0)) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.04)), limits = c(0, NA)) +
+    ggplot2::coord_cartesian(xlim = c(min(p$year), max(p$year)), clip = "off") +
+    ggplot2::labs(title = "People aged 15 to 79 with diabetes in Chile: need, met need and unmet need",
+                  subtitle = sprintf(paste0("Labels: %% of need with 95%% intervals. Diamond: met need measured in the 2017 national ",
+                                            "health survey, %.1f%% (%.1f to %.1f)"), 100 * nat$estimate, 100 * nat$lower, 100 * nat$upper),
+                  x = NULL, y = "Millions of people") +
+    effcov_theme() +
+    ggplot2::theme(plot.margin = ggplot2::margin(8, 215, 5, 5), plot.title = ggplot2::element_text(face = "bold", size = 11),
+                   plot.subtitle = ggplot2::element_text(size = 9), axis.text = ggplot2::element_text(size = 9.5))
+}
+
+# effcov_fig1(): Figure 1 by style ("two_panel", "need", "need_split"); one
+# switch used by the paper outputs and the IDF abstract figure
+effcov_fig1 <- function(ec, national_ec, boot, style = "two_panel") {
+  switch(style,
+         two_panel = effcov_fig_two_panel(ec, national_ec, boot),
+         need = effcov_fig_need(ec, national_ec, boot, split_unmet = FALSE),
+         need_split = effcov_fig_need(ec, national_ec, boot, split_unmet = TRUE),
+         stop("Unknown Figure 1 style: ", style, call. = FALSE))
+}
+effcov_fig1_size <- function(style) if (style == "two_panel") c(10, 5.6) else c(10, 5.8)
+
+effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png",
+                                    style = "two_panel") {
   set.seed(2027)  # no random step; fixed for the project rule
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
-  ggplot2::ggsave(file, effcov_fig_two_panel(ec, national_ec, boot), width = 10, height = 5.6, dpi = 300, bg = "white")
+  sz <- effcov_fig1_size(style)
+  ggplot2::ggsave(file, effcov_fig1(ec, national_ec, boot, style), width = sz[1], height = sz[2], dpi = 300, bg = "white")
   file
 }
