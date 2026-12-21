@@ -834,7 +834,8 @@ list(
 
   # Figure 1 style (paper and IDF abstract): "two_panel", "need" (need, met
   # and unmet need) or "need_split" (unmet need split into enrolled without
-  # HbA1c < 7% and not enrolled)
+  # HbA1c < 7% and not enrolled), "cascade_2017" (ENS 2017 care cascade
+  # bars) or "icons_2017" (100-person icon array, 2017)
   # Set with Sys.setenv(EFFCOV_FIG1_STYLE = "...") before tar_make(); checked every run
   tar_target(effcov_fig1_style, Sys.getenv("EFFCOV_FIG1_STYLE", "two_panel"), cue = tar_cue("always")),
 
@@ -851,7 +852,8 @@ list(
                                      servicio = joint_bootstrap_servicio_summary),
                national_ec = ens_national_ec,
                national_boot = national_ec_bootstrap,
-               fig1_style = effcov_fig1_style
+               fig1_style = effcov_fig1_style,
+               ens_cascade = ens_cascade_2017
              ),
              format = "file"),
 
@@ -867,7 +869,7 @@ list(
   # IDF 2027 late-breaking abstract figure (R/15)
   tar_target(effcov_idf_figure,
              effcov_write_idf_figure(effective_coverage, ens_national_ec, national_ec_bootstrap,
-                                     style = effcov_fig1_style),
+                                     style = effcov_fig1_style, cascade = ens_cascade_2017),
              format = "file")
   ), packages = c(effcov_packages, "patchwork")),
 
