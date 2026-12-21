@@ -931,8 +931,12 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     bars$label[1:3] <- sub(" \\(", "\n(", sub("\n([0-9.]+%) ", "\n\\1\n", bars$label[1:3]))
     bars$lx <- bars$x; bars$ly <- bars$lo - 0.05; bars$vj <- 1; bars$hj <- 0.5; bars$lcol <- "white"
     bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.08, 0, 0, ink)
-    cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey ",
-                  "applied to ", year, " population;\ncontrol outside the public programme held at its 2017 share of people with diabetes. ",
+    st[length(st)] <- "Effective\ncoverage\n(modelled)"
+    cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey applied to ", year,
+                  " population. Effective coverage = treated with HbA1c below 7%.\n",
+                  "Public part: people enrolled in the public programme with HbA1c below 7% (programme records; treatment not verified). ",
+                  sprintf("Outside part: %.1f points (%.1f to %.1f) of people with diabetes,\nmeasured in the 2016-17 survey and held fixed. ",
+                          100 * op$estimate[1], 100 * op$lower[1], 100 * op$upper[1]),
                   "Arrows: % of the previous bar reaching the next, with 95% intervals.")
   }
   if (identical(steps, "short")) {
