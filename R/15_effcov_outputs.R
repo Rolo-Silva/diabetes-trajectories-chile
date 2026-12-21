@@ -293,6 +293,33 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   f
 }
 
+# Modelled national effective coverage, 2014-2025: the yearly public
+# programme contribution plus the contribution of care outside the programme,
+# held at its 2017 survey value (people treated and controlled in the ENS
+# 2016-17 minus the 2017 programme count, divided by 2017 need). Intervals
+# combine the prevalence uncertainty range of the public contribution and the
+# survey 95% CI of the outside part as independent errors (root sum of
+# squares, separately for the lower and upper side). Deterministic: no draws.
+effcov_national_series <- function(ec, national_ec, year_ref = 2017) {
+  p <- primary_rows(ec); p <- p[p$id_region == "00", ]; p <- p[order(p$year), ]
+  lo <- primary_rows(ec, "ci_high"); lo <- lo[lo$id_region == "00", ]   # higher prevalence, lower coverage
+  hi <- primary_rows(ec, "ci_low"); hi <- hi[hi$id_region == "00", ]
+  q <- function(x) national_ec[national_ec$group == "All" & national_ec$quantity == x, ]
+  tot <- q("national_controlled_treated_n"); pub_n <- q("public_controlled_n")$estimate
+  need_ref <- p$need[p$year == year_ref]
+  out <- (tot$estimate - pub_n) / need_ref
+  out_lo <- (tot$lower - pub_n) / need_ref; out_hi <- (tot$upper - pub_n) / need_ref
+  pub <- p$effective_coverage
+  pub_lo <- lo$effective_coverage[match(p$year, lo$year)]; pub_hi <- hi$effective_coverage[match(p$year, hi$year)]
+  nat <- pub + out
+  data.frame(year = p$year,
+             public = pub, public_lower = pub_lo, public_upper = pub_hi,
+             outside = out, outside_lower = out_lo, outside_upper = out_hi,
+             national = nat,
+             national_lower = nat - sqrt((pub - pub_lo)^2 + (out - out_lo)^2),
+             national_upper = nat + sqrt((pub_hi - pub)^2 + (out_hi - out)^2))
+}
+
 # Figure 1 (manuscript and IDF 2027 abstract), legible at small size.
 # Panel A: national effective coverage in 2017 as a stacked bar (share of
 # need controlled in the public programme and outside it; the error bar is
@@ -324,10 +351,17 @@ effcov_fig_idf <- function(ec, national_ec) {
   pub_lo <- m(lo, "effective_coverage")[p$year == y0]; pub_hi <- m(hi, "effective_coverage")[p$year == y0]
   series <- data.frame(year = p$year, value = 100 * p$effective_coverage,
                        lo = m(lo, "effective_coverage"), hi = m(hi, "effective_coverage"))
+  ns <- effcov_national_series(ec, national_ec)
+  natl <- data.frame(year = ns$year, value = 100 * ns$national, lo = 100 * ns$national_lower,
+                     hi = 100 * ns$national_upper)
   w <- 0.32
   bars <- data.frame(xmin = y0 - w, xmax = y0 + w, ymin = c(0, pub), ymax = c(pub, pub + out),
                      part = c("public", "outside"))
   a <- ggplot2::ggplot() +
+    ggplot2::geom_ribbon(data = natl, ggplot2::aes(year, ymin = lo, ymax = hi), fill = ink, alpha = 0.08) +
+    ggplot2::geom_line(data = natl, ggplot2::aes(year, value), colour = ink, linewidth = 0.8, linetype = "22") +
+    ggplot2::annotate("text", x = 2021.2, y = 32, hjust = 0, size = 3.2, fontface = "bold", colour = ink,
+                      lineheight = 0.85, label = "National effective\ncoverage (modelled)") +
     ggplot2::geom_ribbon(data = series, ggplot2::aes(year, ymin = lo, ymax = hi), fill = col_pub, alpha = 0.18) +
     ggplot2::geom_line(data = series, ggplot2::aes(year, value), colour = col_pub, linewidth = 0.9) +
     ggplot2::geom_point(data = series, ggplot2::aes(year, value), colour = col_pub, size = 1.7) +
@@ -340,15 +374,15 @@ effcov_fig_idf <- function(ec, national_ec) {
                       lineheight = 0.85,
                       label = sprintf("National effective coverage, 2017\n%.1f%% (%.1f to %.1f)",
                                       100 * nat$estimate, 100 * nat$lower, 100 * nat$upper)) +
-    ggplot2::annotate("text", x = y0 + w + 0.15, y = pub + out / 2, hjust = 0, size = 3, colour = "#555555",
+    ggplot2::annotate("text", x = y0 - w - 0.15, y = 25, hjust = 1, size = 3, colour = "#555555", fontface = "bold",
                       lineheight = 0.85,
-                      label = sprintf("Outside the programme\n%.1f (%.1f to %.1f)", out, out_lo, out_hi)) +
+                      label = sprintf("Outside the\nprogramme\n%.1f (%.1f to %.1f)", out, out_lo, out_hi)) +
     ggplot2::annotate("text", x = 2021.2, y = 9, hjust = 0, size = 3.2, fontface = "bold", colour = col_pub,
                       lineheight = 0.85, label = "Public programme\ncontribution") +
     ggplot2::annotate("text", x = y0 - w - 0.15, y = 7, hjust = 1, size = 3, colour = col_pub, fontface = "bold", lineheight = 0.85,
                       label = sprintf("Public programme\n%.1f (%.1f to %.1f)", pub, pub_lo, pub_hi)) +
     ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 2), expand = ggplot2::expansion(add = c(0.3, 0.3))) +
-    ggplot2::scale_y_continuous(limits = c(0, 45), breaks = seq(0, 40, 10), labels = function(x) paste0(x, "%")) +
+    ggplot2::scale_y_continuous(limits = c(0, 48), breaks = seq(0, 40, 10), labels = function(x) paste0(x, "%")) +
     ggplot2::coord_cartesian(clip = "off") +
     ggplot2::labs(title = "A  Effective coverage", x = NULL, y = "Share of people with diabetes (15 to 79 years)") +
     base
