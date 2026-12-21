@@ -943,8 +943,22 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.06, 0, 0, ink)
     bars$label[4] <- sprintf("%s million\n(%s\u2013%s)", f2(tc$estimate), f2(tc$lower), f2(tc$upper))
     # main result, large
-    big <- data.frame(x = 4.46, y = bars$est[4] + c(0.36, 0.24), sz = c(8, 4.2),
-                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("(%.1f\u2013%.1f)", 100 * nat$lower, 100 * nat$upper)))
+    # the two results in the title, highlighted (Rolando 2026-12-21): national effective
+    # coverage (black) and the public programme's contribution (dark green, as its bar part)
+    psh <- bo("public_share_modelled")
+    if (is.null(psh)) stop("Bootstrap lacks public_share_modelled; rerun national_ec_bootstrap", call. = FALSE)
+    e4 <- bars$est[4]; pc4 <- p$controlled / M
+    big <- data.frame(x = 4.46, sz = c(3.6, 9, 4.2, 3.6, 9, 3.6),
+                      y = c(2.07, 1.86, 1.82, 1.47, 1.26, 1.22),
+                      vj = c(0, 0, 1, 0, 0, 1),
+                      col = c(ink, ink, ink, "#1a9850", "#1a9850", "#1a9850"),
+                      label = c("Effective coverage", sprintf("%.1f%%", 100 * nat$estimate),
+                                sprintf("(%.1f\u2013%.1f)", 100 * nat$lower, 100 * nat$upper),
+                                "Public programme contribution", sprintf("%.1f%%", 100 * pubp$estimate),
+                                sprintf("(%.1f\u2013%.1f); %s million\n%.0f%% (%.0f\u2013%.0f) of effective coverage",
+                                        100 * pubp$lower, 100 * pubp$upper, f2(p$controlled),
+                                        100 * psh$estimate, 100 * psh$lower, 100 * psh$upper)))
+    segl <- segl[2, ]  # outside label only; the public part is labelled in big type
     st[length(st)] <- "Effective\ncoverage\n(modelled)"
     cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey applied to ", year,
                   " population.\nEffective coverage = treated with HbA1c below 7% (a proxy for effective care). ",
@@ -981,7 +995,8 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                           arrow = grid::arrow(length = grid::unit(0.18, "cm"), type = "closed")),
       ggplot2::geom_text(data = arr, ggplot2::aes(x = lx, y = ly, label = label), size = 3, colour = ink, vjust = 0, hjust = 0,
                          fontface = "bold"))) +
-    (if (!is.null(big)) ggplot2::geom_text(data = big, ggplot2::aes(x, y, label = label, size = I(sz)), hjust = 0, vjust = 0, lineheight = 0.9, fontface = "bold", colour = "#1a9850")) +
+    (if (!is.null(big)) ggplot2::geom_text(data = big, ggplot2::aes(x, y, label = label, size = I(sz), vjust = vj, colour = I(col)), hjust = 0,
+                                            lineheight = 0.9, fontface = "bold")) +
     (if (!is.null(ctrl)) ggplot2::geom_text(data = ctrl, ggplot2::aes(x, y, label = label), size = 2.9, lineheight = 0.9,
                                              fontface = "bold", colour = ink)) +
     ggplot2::scale_fill_manual(values = fills, guide = "none") +
