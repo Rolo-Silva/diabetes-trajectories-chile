@@ -934,7 +934,7 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     bars$label[4] <- sprintf("%s million\n(%s to %s)", f2(tc$estimate), f2(tc$lower), f2(tc$upper))
     # main result, large
     big <- data.frame(x = 4.46, y = bars$est[4] + c(0.36, 0.24), sz = c(8, 4.2),
-                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("(95%% interval %.1f to %.1f)", 100 * nat$lower, 100 * nat$upper)))
+                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("(95%% uncertainty range %.1f to %.1f)", 100 * nat$lower, 100 * nat$upper)))
     st[length(st)] <- "Effective\ncoverage\n(modelled)"
     cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey applied to ", year,
                   " population. Effective coverage = treated with HbA1c below 7%.\n",
