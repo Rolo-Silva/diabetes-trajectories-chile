@@ -598,7 +598,7 @@ effcov_fig_stacked <- function(ec, national_ec, boot, label_years = c(2014, 2017
     # key
     ggplot2::annotate("segment", x = 2013.7, xend = 2014.3, y = 2.47, yend = 2.47, colour = ink, linewidth = 1.1) +
     ggplot2::annotate("text", x = 2014.45, y = 2.47, hjust = 0, size = 3, colour = ink,
-                      label = "Treated with HbA1c below 7% in any care, public or private (modelled; line = 95% interval)") +
+                      label = "Treated with HbA1c below 7% in or outside the public programme (modelled; line = 95% interval)") +
     ggplot2::annotate("point", x = 2014, y = 2.35, shape = 23, size = 2.8, fill = "white", colour = ink, stroke = 0.9) +
     ggplot2::annotate("text", x = 2014.45, y = 2.35, hjust = 0, size = 3, colour = ink,
                       label = sprintf("Same, measured in the 2017 survey: %.1f%% of people with diabetes (%.1f to %.1f)",
@@ -631,7 +631,7 @@ effcov_fig_two_panel <- function(ec, national_ec, boot) {
   d <- effcov_cascade_data(ec, boot); p <- d$p; n <- nrow(p)
   if (is.null(d$nn)) stop("boot lacks national_treated_controlled_n_modelled; rerun national_ec_bootstrap", call. = FALSE)
   pa <- "A  Share of all people with diabetes (%)"; pb <- "B  Number of people (millions)"
-  s_nat <- "Treated with HbA1c below 7%, any care (national, modelled)"
+  s_nat <- "Treated with HbA1c below 7%, in or outside the public programme (national, modelled)"
   s_pub <- "Enrolled in the public programme with HbA1c below 7%"
   s_dm <- "All people with diabetes"
   lines <- rbind(
