@@ -659,6 +659,7 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
     summ("public_contribution", years, public),
     summ("national_ec_modelled", years, national),
     summ("national_treated_controlled_n_modelled", years, national * need),
+    summ("public_share_modelled", years, public / national),
     summ("outside_programme_n_modelled", years, sweep(need, 2, outside, "*")),
     # projected cascade: 2016-17 survey proportions applied to each year's need
     summ("diagnosed_n_projected", years, sweep(need, 2, dx_ratio, "*")),
