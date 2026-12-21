@@ -547,7 +547,9 @@ effcov_fig_combined <- function(ec, national_ec, boot, k = 20) {
 # enrolled without HbA1c < 7% (counts from the programme register) and not
 # enrolled. Percentages of the bar (with prevalence ranges) are written for
 # 2014, 2017 and 2025. The 2017 survey estimate of people treated with HbA1c
-# < 7% in any care (bootstrap 95% interval) is marked on the 2017 bar.
+# < 7% in any care (bootstrap 95% interval) is marked on the 2017 bar, and
+# the modelled national count of people treated with HbA1c < 7% in any care
+# (joint bootstrap 95% interval) is a black dash on every bar.
 effcov_fig_stacked <- function(ec, national_ec, boot, label_years = c(2014, 2017, 2025)) {
   d <- effcov_cascade_data(ec, boot); p <- d$p; lo <- d$lo; hi <- d$hi
   segs <- c("Not enrolled in the public programme", "Enrolled, HbA1c not below 7%", "Enrolled, HbA1c below 7%")
@@ -562,8 +564,8 @@ effcov_fig_stacked <- function(ec, national_ec, boot, label_years = c(2014, 2017
     y_e <- p$controlled[i] / 2e6; y_m <- (p$controlled[i] + (p$in_care[i] - p$controlled[i]) / 2) / 1e6
     y_o <- (p$in_care[i] + (p$need[i] - p$in_care[i]) / 2) / 1e6
     f <- function(a, b, c) sprintf("%.0f%%\n(%.0f-%.0f)", 100 * a, 100 * min(b, c), 100 * max(b, c))
-    # keep the 2017 middle label clear of the dashed survey line
-    if (y == 2017) y_m <- max(y_m, (p$controlled[i] + 0.8 * (p$in_care[i] - p$controlled[i])) / 1e6)
+    # middle label near the top of its segment, clear of the modelled dash
+    y_m <- p$in_care[i] / 1e6 - 0.085
     data.frame(year = y, y = c(y_e, y_m, y_o), colour = c("white", "black", "black"),
                label = c(f(s0$e[i], sl$e[i], su$e[i]), f(s0$m[i], sl$m[i], su$m[i]), f(s0$o[i], sl$o[i], su$o[i])))
   }))
@@ -576,22 +578,30 @@ effcov_fig_stacked <- function(ec, national_ec, boot, label_years = c(2014, 2017
                      colour = c("#7f7f7f", "#41ab5d", "#238b45"))
   tc <- boot[boot$quantity == "national_treated_controlled_n" & boot$year == 2017, ]
   nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+  mod <- data.frame(year = p$year, n = d$nn$estimate / 1e6, lo = d$nn$lower / 1e6, hi = d$nn$upper / 1e6)
   ggplot2::ggplot(long, ggplot2::aes(year, n, fill = seg)) +
     ggplot2::geom_col(width = 0.72, colour = "white", linewidth = 0.3) +
     ggplot2::geom_errorbar(data = err, ggplot2::aes(x = year, ymin = lo, ymax = hi), inherit.aes = FALSE,
                            width = 0.25, linewidth = 0.4, colour = "#7f7f7f") +
     ggplot2::geom_text(data = lab, ggplot2::aes(year, y, label = label), inherit.aes = FALSE, colour = lab$colour,
                        size = 2.6, lineheight = 0.85, fontface = "bold") +
-    # 2017 survey: people treated with HbA1c < 7% in any care
-    ggplot2::annotate("segment", x = 2017 - 0.45, xend = 2017 + 0.45, y = tc$estimate / 1e6, yend = tc$estimate / 1e6,
-                      colour = ink, linewidth = 0.9, linetype = "22") +
-    ggplot2::annotate("errorbar", x = 2017.5, ymin = tc$lower / 1e6, ymax = tc$upper / 1e6, width = 0.15,
-                      colour = ink, linewidth = 0.6) +
-    ggplot2::annotate("segment", x = 2013.7, xend = 2014.4, y = 2.43, yend = 2.43, colour = ink, linewidth = 0.9, linetype = "22") +
-    ggplot2::annotate("text", x = 2014.55, y = 2.43, hjust = 0, size = 3, colour = ink, lineheight = 0.9,
-                      label = sprintf(paste0("Dashed line: people treated with HbA1c below 7%% in any care\n",
-                                             "(public or private), 2017 survey: %.1f%% of people with diabetes (%.1f to %.1f).\n",
-                                             "Higher than the dark green part, because it includes care outside the programme."),
+    # modelled national: people treated with HbA1c < 7% in any care (joint bootstrap 95% interval)
+    ggplot2::geom_errorbar(data = mod, ggplot2::aes(x = year, ymin = lo, ymax = hi), inherit.aes = FALSE,
+                           width = 0, linewidth = 0.5, colour = ink) +
+    ggplot2::geom_segment(data = mod, ggplot2::aes(x = year - 0.3, xend = year + 0.3, y = n, yend = n),
+                          inherit.aes = FALSE, colour = ink, linewidth = 1.1) +
+    # 2017 survey estimate (bootstrap 95% interval)
+    ggplot2::annotate("errorbar", x = 2017.48, ymin = tc$lower / 1e6, ymax = tc$upper / 1e6, width = 0.12,
+                      colour = ink, linewidth = 0.5) +
+    ggplot2::annotate("point", x = 2017.48, y = tc$estimate / 1e6, shape = 23, size = 2.8, fill = "white",
+                      colour = ink, stroke = 0.9) +
+    # key
+    ggplot2::annotate("segment", x = 2013.7, xend = 2014.3, y = 2.47, yend = 2.47, colour = ink, linewidth = 1.1) +
+    ggplot2::annotate("text", x = 2014.45, y = 2.47, hjust = 0, size = 3, colour = ink,
+                      label = "Treated with HbA1c below 7% in any care, public or private (modelled; line = 95% interval)") +
+    ggplot2::annotate("point", x = 2014, y = 2.35, shape = 23, size = 2.8, fill = "white", colour = ink, stroke = 0.9) +
+    ggplot2::annotate("text", x = 2014.45, y = 2.35, hjust = 0, size = 3, colour = ink,
+                      label = sprintf("Same, measured in the 2017 survey: %.1f%% of people with diabetes (%.1f to %.1f)",
                                       100 * nat$estimate, 100 * nat$lower, 100 * nat$upper)) +
     ggplot2::geom_text(data = side, ggplot2::aes(x = max(p$year) + 0.5, y = y, label = label), inherit.aes = FALSE,
                        hjust = 0, size = 3, fontface = "bold", lineheight = 0.9, colour = side$colour) +
