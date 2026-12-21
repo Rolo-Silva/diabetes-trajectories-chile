@@ -663,6 +663,7 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
     # cascade step proportions (each step over the previous one), for the arrows in Figure 1
     summ("step_diagnosed_of_need", year_ref, dx_ratio),
     summ("step_treated_of_diagnosed", year_ref, tr_ratio / dx_ratio),
+    summ("treated_of_need", year_ref, tr_ratio),
     summ("step_controlled_of_treated", years, sweep(national, 2, tr_ratio, "/")),
     summ("outside_programme_n_modelled", years, sweep(need, 2, outside, "*")),
     # projected cascade: 2016-17 survey proportions applied to each year's need

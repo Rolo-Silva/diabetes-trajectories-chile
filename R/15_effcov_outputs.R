@@ -899,7 +899,7 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                                                      c(l_out, l_pub, "enrolled", "grey")),
                     y = c(bars$est[1:4], p$controlled / M, ou$estimate / M))
   segl <- data.frame(x = 5, y = c(p$controlled / M / 2, (p$controlled + ou$estimate / 2) / M),
-                     label = c(sprintf("Public programme:\n%s (complete count)\n%.1f%% (%.1f\u2013%.1f)", f2(p$controlled),
+                     label = c(sprintf("Public programme:\n%s (registry count,\nno sampling error)\n%.1f%% (%.1f\u2013%.1f)", f2(p$controlled),
                                        100 * pubp$estimate, 100 * pubp$lower, 100 * pubp$upper),
                                sprintf("Outside the programme:\n%s (%s\u2013%s)\n%.1f%% (%.1f\u2013%.1f)", f2(ou$estimate), f2(ou$lower), f2(ou$upper),
                                        100 * op$estimate, 100 * op$lower, 100 * op$upper)))
@@ -925,12 +925,19 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
       stop("Bootstrap lacks cascade step proportions; rerun national_ec_bootstrap", call. = FALSE)
     top <- pmax(bars$est, bars$hi, na.rm = TRUE) + 0.05
     arr <- data.frame(x = 1:3 + 0.05, xend = 2:4 - 0.08, y = top[1:3], yend = top[2:4],
-                      lx = 1:3 + 0.42, ly = top[1:3] + 0.05,
+                      lx = 1:3 + 0.45, ly = top[1:3] + 0.10,
                       label = vapply(stp, function(r) sprintf("%.0f%% (%.0f\u2013%.0f)", 100 * r$estimate, 100 * r$lower, 100 * r$upper), ""))
     # counts inside the tall bars (below the interval), last bar's count to its right
-    bars$label[1:3] <- sub(" \\(", "\n(", sub("\n([0-9.]+%) ", "\n\\1\n", bars$label[1:3]))
+    # single source: the joint bootstrap (Rolando 2026-12-21)
+    sdx <- bo("step_diagnosed_of_need"); if (is.null(sdx)) sdx <- boot[boot$quantity == "step_diagnosed_of_need", ][1, ]
+    stx <- bo("treated_of_need"); if (is.null(stx)) stx <- boot[boot$quantity == "treated_of_need", ][1, ]
+    if (nrow(stx) != 1 || is.na(stx$estimate)) stop("Bootstrap lacks treated_of_need; rerun national_ec_bootstrap", call. = FALSE)
+    bars$label[2] <- sprintf("%s\n(%s\u2013%s)\n%.1f%%\n(%.1f\u2013%.1f)", f2(dg$estimate), f2(dg$lower), f2(dg$upper),
+                             100 * sdx$estimate, 100 * sdx$lower, 100 * sdx$upper)
+    bars$label[3] <- sprintf("%s\n(%s\u2013%s)\n%.1f%%\n(%.1f\u2013%.1f)", f2(tr$estimate), f2(tr$lower), f2(tr$upper),
+                             100 * stx$estimate, 100 * stx$lower, 100 * stx$upper)
     # first bar: crude prevalence among all people aged 15 to 79 (Rolando 2026-12-21)
-    bars$label[1] <- sprintf("%s\n(%s\u2013%s)\n%.1f%% of people\naged 15\u201379\n(%.1f\u2013%.1f)", f2(nd$estimate), f2(nd$lower), f2(nd$upper),
+    bars$label[1] <- sprintf("%s\n(%s\u2013%s)\n%.1f%% of\npeople aged\n15\u201379\n(%.1f\u2013%.1f)", f2(nd$estimate), f2(nd$lower), f2(nd$upper),
                              100 * nd$estimate / p$population, 100 * nd$lower / p$population, 100 * nd$upper / p$population)
     bars$lx <- bars$x; bars$ly <- bars$lo - 0.05; bars$vj <- 1; bars$hj <- 0.5; bars$lcol <- "white"
     bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.06, 0, 0, ink)
@@ -985,7 +992,7 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                   subtitle = paste0(if (identical(steps, "nested")) "Millions of people; below each count, % of people with diabetes. In parentheses: 95% uncertainty ranges. "
                                     else "Millions of people, with 95% intervals; below each count, % of people with diabetes. ",
                                     "Dashed outline: projected.\n",
-                                    if (identical(steps, "nested")) "The public programme count (HbA1c below 7%) is a complete record."
+                                    if (identical(steps, "nested")) "The public programme count (HbA1c below 7%) is a registry count (no sampling error)."
                                     else "Programme counts (enrolled; public programme with HbA1c below 7%) are complete records."),
                   caption = cap, x = NULL, y = "People with diabetes aged 15 to 79 (millions)") +
     effcov_theme() +
