@@ -923,9 +923,14 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                 bo("step_controlled_of_treated"))
     if (any(vapply(stp, function(r) is.null(r) || nrow(r) != 1 || is.na(r$estimate), logical(1))))
       stop("Bootstrap lacks cascade step proportions; rerun national_ec_bootstrap", call. = FALSE)
-    arr <- data.frame(x = 1:3 + 0.34, xend = 2:4 - 0.34, y = bars$est[1:3] * 0.5 + bars$est[2:4] * 0.5,
-                      label = vapply(stp, function(r) sprintf("%.0f%%\n(%.0f to %.0f)", 100 * r$estimate, 100 * r$lower, 100 * r$upper), ""))
-    arr$y <- pmin(bars$est[1:3], bars$est[2:4]) * 0.82
+    top <- pmax(bars$est, bars$hi, na.rm = TRUE) + 0.05
+    arr <- data.frame(x = 1:3 + 0.05, xend = 2:4 - 0.08, y = top[1:3], yend = top[2:4],
+                      lx = 1:3 + 0.42, ly = top[1:3] + 0.05,
+                      label = vapply(stp, function(r) sprintf("%.0f%% (%.0f to %.0f)", 100 * r$estimate, 100 * r$lower, 100 * r$upper), ""))
+    # counts inside the tall bars (below the interval), last bar's count to its right
+    bars$label[1:3] <- sub(" \\(", "\n(", sub("\n([0-9.]+%) ", "\n\\1\n", bars$label[1:3]))
+    bars$lx <- bars$x; bars$ly <- bars$lo - 0.05; bars$vj <- 1; bars$hj <- 0.5; bars$lcol <- "white"
+    bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.08, 0, 0, ink)
     cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey ",
                   "applied to ", year, " population;\ncontrol outside the public programme held at its 2017 share of people with diabetes. ",
                   "Arrows: % of the previous bar reaching the next, with 95% intervals.")
@@ -946,15 +951,18 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                       linetype = "22", linewidth = 0.5) +
     ggplot2::geom_errorbar(data = bars[!is.na(bars$lo), ], ggplot2::aes(x, ymin = lo, ymax = hi),
                            width = 0.12, linewidth = 0.5, colour = ink) +
-    ggplot2::geom_text(data = bars, ggplot2::aes(x, pmax(est, hi, na.rm = TRUE) + 0.04, label = label), vjust = 0, size = 2.9,
-                       lineheight = 0.9, colour = ink) +
+    (if (is.null(bars$lx)) ggplot2::geom_text(data = bars, ggplot2::aes(x, pmax(est, hi, na.rm = TRUE) + 0.04, label = label), vjust = 0, size = 2.9,
+                       lineheight = 0.9, colour = ink)
+     else ggplot2::geom_text(data = bars, ggplot2::aes(lx, ly, label = label, vjust = vj, hjust = hj, colour = I(lcol)), size = 2.9,
+                             lineheight = 0.9, fontface = "bold")) +
     ggplot2::geom_segment(data = segl, ggplot2::aes(x = x + 0.33, xend = x + 0.43, y = y, yend = y), colour = ink, linewidth = 0.3) +
     ggplot2::geom_text(data = segl, ggplot2::aes(x + 0.46, y, label = label), hjust = 0, size = 2.7, lineheight = 0.88, colour = ink) +
     (if (!is.null(arr)) list(
-      ggplot2::geom_segment(data = arr, ggplot2::aes(x = x, xend = xend, y = y, yend = y), colour = ink, linewidth = 0.5,
-                            arrow = grid::arrow(length = grid::unit(0.12, "cm"), type = "closed")),
-      ggplot2::geom_label(data = arr, ggplot2::aes(x = (x + xend) / 2, y = y, label = label), size = 2.7, lineheight = 0.88,
-                          colour = ink, fill = "white", label.size = 0, label.padding = grid::unit(0.1, "lines"), vjust = -0.25))) +
+      ggplot2::geom_curve(data = arr, ggplot2::aes(x = x, xend = xend, y = y, yend = yend), colour = ink, linewidth = 0.6,
+                          curvature = -0.45, angle = 90, ncp = 10,
+                          arrow = grid::arrow(length = grid::unit(0.18, "cm"), type = "closed")),
+      ggplot2::geom_text(data = arr, ggplot2::aes(x = lx, y = ly, label = label), size = 3, colour = ink, vjust = 0, hjust = 0,
+                         fontface = "bold"))) +
     (if (!is.null(ctrl)) ggplot2::geom_text(data = ctrl, ggplot2::aes(x, y, label = label), size = 2.9, lineheight = 0.9,
                                              fontface = "bold", colour = ink)) +
     ggplot2::scale_fill_manual(values = fills, guide = "none") +
