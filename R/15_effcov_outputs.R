@@ -286,7 +286,7 @@ effcov_fig_idf <- function(ec, boot_summary, national = NULL) {
   labs_df <- data.frame(
     year = c(2014, 2019.6, 2014, 2020.9), series = factor(lev, levels = lev), value = c(93, 56, 38, 27),
     label = c(sprintf("Estimated need (%.2f million in %d)", p$need[n] / 1e6, max(p$year)),
-              "Care coverage", "Control in care", "Public programme\ncontribution"))
+              "Care coverage", "Control in care", "Public\ncontribution"))
   base <- effcov_theme() + ggplot2::theme(
     plot.title = ggplot2::element_text(face = "bold", size = 11),
     axis.text = ggplot2::element_text(size = 9.5), axis.title = ggplot2::element_text(size = 10),
@@ -335,8 +335,8 @@ effcov_fig_idf <- function(ec, boot_summary, national = NULL) {
                                             share_cov = effcov_ink[["secondary"]]), guide = "none") +
     ggplot2::scale_x_continuous(limits = c(-0.4, 1), breaks = seq(-0.2, 1, 0.2)) +
     ggplot2::scale_y_discrete(expand = ggplot2::expansion(add = c(0.5, 0.9))) +
-    ggplot2::labs(title = "B  Comunas, 2014 to 2025",
-                  x = "Share of between-comuna variance\nin the programme contribution slope", y = NULL) +
+    ggplot2::labs(title = "B  Municipalities, 2014 to 2025",
+                  x = "Share of between-municipality variance\nin the public contribution trend", y = NULL) +
     base
   patchwork::wrap_plots(a, bp, ncol = 2, widths = c(1.45, 1))
 }
