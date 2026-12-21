@@ -835,7 +835,8 @@ list(
   # Figure 1 style (paper and IDF abstract): "two_panel", "need" (need, met
   # and unmet need) or "need_split" (unmet need split into enrolled without
   # HbA1c < 7% and not enrolled)
-  tar_target(effcov_fig1_style, "two_panel"),
+  # Set with Sys.setenv(EFFCOV_FIG1_STYLE = "...") before tar_make(); checked every run
+  tar_target(effcov_fig1_style, Sys.getenv("EFFCOV_FIG1_STYLE", "two_panel"), cue = tar_cue("always")),
 
   # Tables 1-3 and Figures 1-3 (R/15) in outputs/effcov_paper/
   tar_target(effcov_paper_files,
