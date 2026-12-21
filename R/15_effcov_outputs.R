@@ -935,10 +935,10 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     bars$label[2] <- sprintf("%s\n%.1f%%", f2(dg$estimate), 100 * sdx$estimate)
     bars$label[3] <- sprintf("%s\n%.1f%%", f2(tr$estimate), 100 * stx$estimate)
     # first bar: crude prevalence among all people aged 15 to 79 (Rolando 2026-12-21)
-    bars$label[1] <- sprintf("%s\n%.1f%% of\npeople\n15\u201379", f2(nd$estimate), 100 * nd$estimate / p$population)
+    bars$label[1] <- sprintf("%s\n%.1f%%\nprevalence", f2(nd$estimate), 100 * nd$estimate / p$population)
     bars$lx <- bars$x; bars$ly <- bars$lo - 0.05; bars$vj <- 1; bars$hj <- 0.5; bars$lcol <- "white"
     bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.10, 0, 0, ink)
-    bars$label[4] <- sprintf("%s million", f2(tc$estimate))
+    bars$label[4] <- f2(tc$estimate)
     # main result, large
     # the two results in the title, highlighted (Rolando 2026-12-21): national effective
     # coverage (black) and the public programme's contribution (dark green, as its bar part)
@@ -951,15 +951,14 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                       col = c(ink, ink, ink, "#1a9850", "#1a9850", "#1a9850"),
                       label = c("Effective coverage", sprintf("%.1f%%", 100 * nat$estimate),
                                 sprintf("(%.1f\u2013%.1f)", 100 * nat$lower, 100 * nat$upper),
-                                "Public programme\ncontribution", sprintf("%.1f%%", 100 * pubp$estimate),
-                                sprintf("(%.1f\u2013%.1f); %s million\n%.0f%% (%.0f\u2013%.0f) of\neffective coverage",
-                                        100 * pubp$lower, 100 * pubp$upper, f2(p$controlled),
+                                "Public programme", sprintf("%.1f%%", 100 * pubp$estimate),
+                                sprintf("(%.1f\u2013%.1f)\n%.0f%% (%.0f\u2013%.0f) of total",
+                                        100 * pubp$lower, 100 * pubp$upper,
                                         100 * psh$estimate, 100 * psh$lower, 100 * psh$upper)))
     segl <- segl[2, ]  # outside label only; the public part is labelled in big type
-    segl$label <- sprintf("Outside the\nprogramme:\n%s (%.1f%%)", f2(ou$estimate), 100 * op$estimate[1])
-    st[length(st)] <- "Effective\ncoverage\n(modelled)"
-    st[2:3] <- c("Diagnosed\n(projected)", "Receiving\ntreatment\n(projected)")
-    cap <- "Projected from the 2016-17 national health survey; HbA1c below 7% is a proxy for effective care.\nArrows: % reaching the next bar."
+    segl$label <- sprintf("Outside\nprogramme\n%s", f2(ou$estimate))
+    st <- c("With\ndiabetes", "Diagnosed", "Treated", "Treated,\nHbA1c <7%")
+    cap <- "% of people with diabetes below counts; arrows: % reaching next bar. HbA1c <7%: proxy."
   }
   if (identical(steps, "short")) {
     keep <- c(1, 4, 5); remap <- stats::setNames(seq_along(keep), keep)
@@ -972,8 +971,8 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                   " population; control outside the public programme held at its 2017 share of people with diabetes.")
   }
   ggplot2::ggplot() +
-    ggplot2::geom_col(data = seg, ggplot2::aes(x, y, fill = part), width = 0.64, colour = "white", linewidth = 0.4) +
-    ggplot2::geom_col(data = bars[bars$modelled, ], ggplot2::aes(x, est), width = 0.64, fill = NA, colour = ink,
+    ggplot2::geom_col(data = seg, ggplot2::aes(x, y, fill = part), width = 0.72, colour = "white", linewidth = 0.4) +
+    ggplot2::geom_col(data = bars[bars$modelled, ], ggplot2::aes(x, est), width = 0.72, fill = NA, colour = ink,
                       linetype = "22", linewidth = 0.5) +
     ggplot2::geom_errorbar(data = bars[!is.na(bars$lo), ], ggplot2::aes(x, ymin = lo, ymax = hi),
                            width = 0.12, linewidth = 0.5, colour = ink) +
@@ -997,13 +996,13 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     ggplot2::scale_x_continuous(breaks = seq_along(st), labels = st, expand = ggplot2::expansion(add = c(0.5, 1.6))) +
     ggplot2::scale_y_continuous(limits = c(0, max(bars$hi, na.rm = TRUE) * 1.25), labels = function(x) sprintf("%.1f", x),
                                 expand = c(0, 0)) +
-    ggplot2::labs(title = sprintf("Diabetes care cascade, Chile, ages 15 to 79, %d", year),
-                  subtitle = paste0(if (identical(steps, "nested")) "Millions; below each count, % of people with diabetes.\nError bars and parentheses: 95% uncertainty ranges.\n"
+    ggplot2::labs(title = if (identical(steps, "nested")) sprintf("Diabetes care cascade, Chile, %d", year) else sprintf("Diabetes care cascade, Chile, ages 15 to 79, %d", year),
+                  subtitle = if (identical(steps, "nested")) "Millions, ages 15\u201379. Dashed: projected or modelled.\nError bars, parentheses: 95% uncertainty ranges." else paste0(if (FALSE) ""
                                     else "Millions of people, with 95% intervals; below each count, % of people with diabetes. ",
                                     if (identical(steps, "nested")) "Dashed: projected. " else "Dashed outline: projected.\n",
                                     if (identical(steps, "nested")) "Public programme: registry count."
                                     else "Programme counts (enrolled; public programme with HbA1c below 7%) are complete records."),
-                  caption = cap, x = NULL, y = "People with diabetes aged 15 to 79 (millions)") +
+                  caption = cap, x = NULL, y = if (identical(steps, "nested")) NULL else "People with diabetes aged 15 to 79 (millions)") +
     effcov_theme() +
     ggplot2::theme(panel.grid.major.x = ggplot2::element_blank(), plot.title = ggplot2::element_text(face = "bold", size = 11),
                    plot.subtitle = ggplot2::element_text(size = 8.5), plot.caption = ggplot2::element_text(size = 8, hjust = 0),
