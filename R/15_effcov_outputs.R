@@ -387,7 +387,7 @@ effcov_fig_idf <- function(ec, national_ec, boot) {
 
   # panel B
   k <- 40  # percentage points per million people
-  lev <- c("Estimated need", "Care coverage", "Control among people in care")
+  lev <- c("Estimated need", "Care coverage", "Glycaemic control")
   long <- data.frame(year = rep(p$year, 3), series = factor(rep(lev, each = n), levels = lev),
                      value = c(k * p$need / 1e6, 100 * p$care_coverage, 100 * p$control_in_care),
                      lo = c(m(hi, "need", k / 1e6), m(lo, "care_coverage"), rep(NA, n)),
@@ -395,7 +395,7 @@ effcov_fig_idf <- function(ec, national_ec, boot) {
   cols <- stats::setNames(c(effcov_ink[["secondary"]], effcov_colours[["blue"]], effcov_colours[["orange"]]), lev)
   labs_df <- data.frame(year = c(2014, 2019.6, 2014), series = factor(lev, levels = lev), value = c(93, 56, 36),
                         label = c(sprintf("Estimated need (%.2f million in %d)", p$need[n] / 1e6, max(p$year)),
-                                  "Care coverage", "Control in care"))
+                                  "Care coverage", "Glycaemic control"))
   b <- ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series, linetype = series)) +
     ggplot2::geom_ribbon(data = long[!is.na(long$lo), ], ggplot2::aes(ymin = lo, ymax = hi, fill = series),
                          colour = NA, alpha = 0.15) +
