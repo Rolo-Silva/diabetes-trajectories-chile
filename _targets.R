@@ -663,6 +663,20 @@ list(
     do.call(rbind, lapply(names(pops), function(nm)
       make_effective_coverage(p4_region_cascade, prevalence_by_year, pops[[nm]], nm)))
   }),
+  # National effective coverage (ENS 2016-17, all sectors) and the public
+  # PSCV contribution in 2017 (requested by Rolando 2026-12-20)
+  tar_target(ens_national_ec, {
+    r <- effective_coverage[effective_coverage$id_region == "00" & effective_coverage$year == 2017 &
+                              effective_coverage$scenario == "linear" & effective_coverage$definition == "fpg_or_dx" &
+                              effective_coverage$population_source == "ine_base2017", ]
+    estimate_ens_national_ec(ens_2016, rem_2017 = list(population = r$population, controlled = r$controlled))
+  }),
+  tar_target(ens_national_ec_file, {
+    path <- "outputs/effective_coverage/ens_national_ec_2017.csv"
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    utils::write.csv(ens_national_ec, path, row.names = FALSE)
+    path
+  }, format = "file"),
   tar_target(ens_effcov_files, {
     dir.create("outputs/effective_coverage", recursive = TRUE, showWarnings = FALSE)
     f <- c("outputs/effective_coverage/ens_prevalence.csv", "outputs/effective_coverage/ens_cascade_2017.csv")
@@ -808,7 +822,8 @@ list(
                comuna_names = unique(comuna_performance[c("id_comuna", "comuna")]),
                boot_summaries = list(primary = joint_bootstrap_summary,
                                      exclude_over_need = joint_bootstrap_exclude_summary,
-                                     servicio = joint_bootstrap_servicio_summary)
+                                     servicio = joint_bootstrap_servicio_summary),
+               national_ec = ens_national_ec
              ),
              format = "file"),
 

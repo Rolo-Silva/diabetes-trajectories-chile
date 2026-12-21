@@ -275,6 +275,51 @@ estimate_ens_cascade <- function(ens) {
   out
 }
 
+# estimate_ens_national_ec(): national effective coverage of diabetes care
+# from ENS 2016-17 (ages 15-79, all insurances, public and private care),
+# requested by Rolando 2026-12-20. In the whole 15-79 population (not only
+# people with diabetes) it estimates the prevalence of
+#   ec_treated : diabetes (fpg_or_dx) AND any treatment AND HbA1c < 7%
+#   ec_any     : diabetes AND HbA1c < 7% (includes undiagnosed/untreated)
+#   diabetes   : fpg_or_dx
+# and the ratios ec / diabetes (national effective coverage; ratio
+# estimates with survey SEs). Overall and by insurance (FONASA, ISAPRE).
+# The public contribution divides the REM controlled count of 2017 (public
+# PSCV, 15-79) by ec_treated x INE population 15-79 of 2017; its interval
+# comes from the survey interval of ec_treated only (REM is a complete count).
+estimate_ens_national_ec <- function(ens, rem_2017 = NULL) {
+  des <- ens_design(ens)
+  des <- subset(des, !is.na(fpg_or_dx))
+  des <- stats::update(des,
+    diabetes = fpg_or_dx,
+    ec_treated = as.numeric(fpg_or_dx == 1 & treated_any & !is.na(hba1c) & hba1c < 7),
+    ec_any = as.numeric(fpg_or_dx == 1 & !is.na(hba1c) & hba1c < 7))
+  one <- function(d, group) {
+    m <- survey::svymean(~ec_treated + ec_any + diabetes, d)
+    r <- survey::svyratio(~ec_treated + ec_any, ~diabetes, d)
+    rbind(
+      data.frame(group = group, quantity = c("prev_ec_treated", "prev_ec_any", "prev_diabetes"),
+                 estimate = unname(stats::coef(m)), se = unname(survey::SE(m))),
+      data.frame(group = group, quantity = c("national_ec_treated", "national_ec_any"),
+                 estimate = unname(stats::coef(r)), se = unname(survey::SE(r))))
+  }
+  out <- one(des, "All")
+  for (g in c("FONASA", "ISAPRE")) out <- rbind(out, one(subset(des, insurance == g), g))
+  out$lower <- pmax(out$estimate - 1.96 * out$se, 0)
+  out$upper <- out$estimate + 1.96 * out$se
+  if (!is.null(rem_2017)) {
+    pe <- out[out$group == "All" & out$quantity == "prev_ec_treated", ]
+    national_controlled <- pe$estimate * rem_2017$population
+    out <- rbind(out, data.frame(
+      group = "All", quantity = c("national_controlled_treated_n", "public_controlled_n", "public_share_of_national_ec"),
+      estimate = c(national_controlled, rem_2017$controlled, rem_2017$controlled / national_controlled),
+      se = NA_real_,
+      lower = c(pe$lower * rem_2017$population, rem_2017$controlled, rem_2017$controlled / (pe$upper * rem_2017$population)),
+      upper = c(pe$upper * rem_2017$population, rem_2017$controlled, rem_2017$controlled / (pe$lower * rem_2017$population))))
+  }
+  out
+}
+
 # read_ens_2010_report(): ENS 2009-10 published prevalence by sex and age
 # group (Tabla V.2.4.6), same definition as fpg_or_dx (glucose >= 126 or
 # self-reported diagnosis outside pregnancy), and the published cascade
