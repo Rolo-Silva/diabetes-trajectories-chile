@@ -835,10 +835,10 @@ list(
   # Figure 1 style (paper and IDF abstract): "two_panel", "need" (need, met
   # and unmet need) or "need_split" (unmet need split into enrolled without
   # HbA1c < 7% and not enrolled), "cascade_2017" (ENS 2017 care cascade
-  # bars), "cascade_2025" (projected 2025 cascade in millions),
-  # "cascade_2025_trend" (A: that cascade, B: 2014-2025 trend in %; default) or "icons_2017" (100-person icon array, 2017)
+  # bars), "cascade_2025" (projected 2025 cascade in millions; default, Rolando 2026-12-21),
+  # "cascade_2025_trend" (A: that cascade, B: 2014-2025 trend in %) or "icons_2017" (100-person icon array, 2017)
   # Set with Sys.setenv(EFFCOV_FIG1_STYLE = "...") before tar_make(); checked every run
-  tar_target(effcov_fig1_style, Sys.getenv("EFFCOV_FIG1_STYLE", "cascade_2025_trend"), cue = tar_cue("always")),
+  tar_target(effcov_fig1_style, Sys.getenv("EFFCOV_FIG1_STYLE", "cascade_2025"), cue = tar_cue("always")),
 
   # Tables 1-3 and Figures 1-3 (R/15) in outputs/effcov_paper/
   tar_target(effcov_paper_files,

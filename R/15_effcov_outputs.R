@@ -950,8 +950,9 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                                 expand = c(0, 0)) +
     ggplot2::labs(title = sprintf("People with diabetes aged 15 to 79 in Chile, %d: projected care cascade", year),
                   subtitle = paste0("Millions of people, with 95% intervals; below each count, % of people with diabetes. ",
-                                    "Dashed outline: projected.\nProgramme counts (enrolled; public programme with HbA1c below 7%) ",
-                                    "are complete records."),
+                                    "Dashed outline: projected.\n",
+                                    if (identical(steps, "nested")) "The public programme count (HbA1c below 7%) is a complete record."
+                                    else "Programme counts (enrolled; public programme with HbA1c below 7%) are complete records."),
                   caption = cap, x = NULL, y = "People with diabetes aged 15 to 79 (millions)") +
     effcov_theme() +
     ggplot2::theme(panel.grid.major.x = ggplot2::element_blank(), plot.title = ggplot2::element_text(face = "bold", size = 11),
@@ -1064,7 +1065,7 @@ effcov_fig1 <- function(ec, national_ec, boot, style = "two_panel", cascade = NU
   if (style %in% c("cascade_2017", "cascade_2025", "cascade_2025_trend") && is.null(cascade)) stop("Style cascade_2017 needs the ENS cascade", call. = FALSE)
   switch(style,
          cascade_2017 = effcov_fig_cascade_2017(ec, national_ec, boot, cascade),
-         cascade_2025 = effcov_fig_cascade_year(ec, national_ec, boot, cascade, 2025),
+         cascade_2025 = effcov_fig_cascade_year(ec, national_ec, boot, cascade, 2025, steps = "nested"),
          cascade_2025_trend = effcov_fig_cascade_trend(ec, national_ec, boot, cascade, 2025),
          icons_2017 = effcov_fig_icons_2017(ec, national_ec, boot, cascade),
          two_panel = effcov_fig_two_panel(ec, national_ec, boot),
@@ -1072,7 +1073,7 @@ effcov_fig1 <- function(ec, national_ec, boot, style = "two_panel", cascade = NU
          need_split = effcov_fig_need(ec, national_ec, boot, split_unmet = TRUE),
          stop("Unknown Figure 1 style: ", style, call. = FALSE))
 }
-effcov_fig1_size <- function(style) switch(style, two_panel = c(10, 5.6), cascade_2017 = c(8.5, 6), cascade_2025 = c(10.5, 6.4), cascade_2025_trend = c(16, 7), icons_2017 = c(9.5, 6), c(10, 5.8))
+effcov_fig1_size <- function(style) switch(style, two_panel = c(10, 5.6), cascade_2017 = c(8.5, 6), cascade_2025 = c(9, 6.4), cascade_2025_trend = c(16, 7), icons_2017 = c(9.5, 6), c(10, 5.8))
 
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png",
                                     style = "two_panel", cascade = NULL) {
