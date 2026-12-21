@@ -283,7 +283,7 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   if (is.null(national_ec) || is.null(national_boot)) {
     ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
   } else {
-    ggplot2::ggsave(f[4], effcov_fig_combined(ec, national_ec, national_boot), width = 10, height = 5, dpi = 300, bg = "white")
+    ggplot2::ggsave(f[4], effcov_fig_stacked(ec, national_ec, national_boot), width = 10, height = 5.2, dpi = 300, bg = "white")
   }
   ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names, boot_summary = boot_summaries[["primary"]]), width = 6.5, height = 5, dpi = 300, bg = "white")
@@ -541,9 +541,77 @@ effcov_fig_combined <- function(ec, national_ec, boot, k = 20) {
     ggplot2::theme(plot.margin = ggplot2::margin(8, 8, 5, 5)))
 }
 
+# effcov_fig_stacked(): Figure 1 (Rolando 2026-12-21), one axis, no lines.
+# One bar per year = people with diabetes aged 15-79 (need, millions; error
+# bar = prevalence uncertainty range), split into enrolled with HbA1c < 7%,
+# enrolled without HbA1c < 7% (counts from the programme register) and not
+# enrolled. Percentages of the bar (with prevalence ranges) are written for
+# 2014, 2017 and 2025. The 2017 survey estimate of people treated with HbA1c
+# < 7% in any care (bootstrap 95% interval) is marked on the 2017 bar.
+effcov_fig_stacked <- function(ec, national_ec, boot, label_years = c(2014, 2017, 2025)) {
+  d <- effcov_cascade_data(ec, boot); p <- d$p; lo <- d$lo; hi <- d$hi
+  segs <- c("Not enrolled in the public programme", "Enrolled, HbA1c not below 7%", "Enrolled, HbA1c below 7%")
+  cols <- stats::setNames(c("#d9d9d9", "#a1d99b", "#238b45"), segs)
+  long <- data.frame(year = rep(p$year, 3), seg = factor(rep(segs, each = nrow(p)), levels = segs),
+                     n = c(p$need - p$in_care, p$in_care - p$controlled, p$controlled) / 1e6)
+  # shares and their prevalence ranges (higher prevalence -> lower shares)
+  sh <- function(x) data.frame(e = x$effective_coverage, m = x$care_coverage - x$effective_coverage, o = 1 - x$care_coverage)
+  s0 <- sh(p); sl <- sh(lo); su <- sh(hi)
+  lab <- do.call(rbind, lapply(label_years, function(y) {
+    i <- which(p$year == y)
+    y_e <- p$controlled[i] / 2e6; y_m <- (p$controlled[i] + (p$in_care[i] - p$controlled[i]) / 2) / 1e6
+    y_o <- (p$in_care[i] + (p$need[i] - p$in_care[i]) / 2) / 1e6
+    f <- function(a, b, c) sprintf("%.0f%%\n(%.0f-%.0f)", 100 * a, 100 * min(b, c), 100 * max(b, c))
+    # keep the 2017 middle label clear of the dashed survey line
+    if (y == 2017) y_m <- max(y_m, (p$controlled[i] + 0.8 * (p$in_care[i] - p$controlled[i])) / 1e6)
+    data.frame(year = y, y = c(y_e, y_m, y_o), colour = c("white", "black", "black"),
+               label = c(f(s0$e[i], sl$e[i], su$e[i]), f(s0$m[i], sl$m[i], su$m[i]), f(s0$o[i], sl$o[i], su$o[i])))
+  }))
+  err <- data.frame(year = p$year, lo = hi$need / 1e6, hi = lo$need / 1e6)
+  ink <- effcov_ink[["primary"]]
+  i25 <- which(p$year == max(p$year))
+  side <- data.frame(y = c((p$in_care[i25] + (p$need[i25] - p$in_care[i25]) / 2), p$controlled[i25] + (p$in_care[i25] - p$controlled[i25]) / 2,
+                           p$controlled[i25] / 2) / 1e6,
+                     label = c("Not enrolled in the\npublic programme", "Enrolled, HbA1c\nnot below 7%", "Enrolled and\nHbA1c below 7%"),
+                     colour = c("#7f7f7f", "#41ab5d", "#238b45"))
+  tc <- boot[boot$quantity == "national_treated_controlled_n" & boot$year == 2017, ]
+  nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+  ggplot2::ggplot(long, ggplot2::aes(year, n, fill = seg)) +
+    ggplot2::geom_col(width = 0.72, colour = "white", linewidth = 0.3) +
+    ggplot2::geom_errorbar(data = err, ggplot2::aes(x = year, ymin = lo, ymax = hi), inherit.aes = FALSE,
+                           width = 0.25, linewidth = 0.4, colour = "#7f7f7f") +
+    ggplot2::geom_text(data = lab, ggplot2::aes(year, y, label = label), inherit.aes = FALSE, colour = lab$colour,
+                       size = 2.6, lineheight = 0.85, fontface = "bold") +
+    # 2017 survey: people treated with HbA1c < 7% in any care
+    ggplot2::annotate("segment", x = 2017 - 0.45, xend = 2017 + 0.45, y = tc$estimate / 1e6, yend = tc$estimate / 1e6,
+                      colour = ink, linewidth = 0.9, linetype = "22") +
+    ggplot2::annotate("errorbar", x = 2017.5, ymin = tc$lower / 1e6, ymax = tc$upper / 1e6, width = 0.15,
+                      colour = ink, linewidth = 0.6) +
+    ggplot2::annotate("segment", x = 2013.7, xend = 2014.4, y = 2.43, yend = 2.43, colour = ink, linewidth = 0.9, linetype = "22") +
+    ggplot2::annotate("text", x = 2014.55, y = 2.43, hjust = 0, size = 3, colour = ink, lineheight = 0.9,
+                      label = sprintf(paste0("Dashed line: people treated with HbA1c below 7%% in any care\n",
+                                             "(public or private), 2017 survey: %.1f%% of people with diabetes (%.1f to %.1f).\n",
+                                             "Higher than the dark green part, because it includes care outside the programme."),
+                                      100 * nat$estimate, 100 * nat$lower, 100 * nat$upper)) +
+    ggplot2::geom_text(data = side, ggplot2::aes(x = max(p$year) + 0.5, y = y, label = label), inherit.aes = FALSE,
+                       hjust = 0, size = 3, fontface = "bold", lineheight = 0.9, colour = side$colour) +
+    ggplot2::scale_fill_manual(values = cols) +
+    ggplot2::scale_x_continuous(breaks = p$year, expand = ggplot2::expansion(add = c(0.5, 0.3))) +
+    ggplot2::scale_y_continuous(breaks = seq(0, 2.5, 0.5), labels = function(x) format(x, nsmall = 1),
+                                expand = ggplot2::expansion(mult = c(0, 0.02))) +
+    ggplot2::coord_cartesian(xlim = c(2013.6, 2027.6), ylim = c(0, 2.6), clip = "off") +
+    ggplot2::labs(title = "People with diabetes in Chile, aged 15 to 79, and their care in the public programme",
+                  subtitle = "Bar height = people with diabetes (error bar = 95% range). Numbers in the bars = % of all people with diabetes (95% range).",
+                  x = NULL, y = "Millions of people") +
+    effcov_theme() +
+    ggplot2::theme(legend.position = "none", plot.title = ggplot2::element_text(face = "bold", size = 11),
+                   plot.subtitle = ggplot2::element_text(size = 9), panel.grid.major.x = ggplot2::element_blank(),
+                   axis.text = ggplot2::element_text(size = 9.5))
+}
+
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png") {
   set.seed(2027)  # no random step; fixed for the project rule
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
-  ggplot2::ggsave(file, effcov_fig_combined(ec, national_ec, boot), width = 10, height = 5, dpi = 300, bg = "white")
+  ggplot2::ggsave(file, effcov_fig_stacked(ec, national_ec, boot), width = 10, height = 5.2, dpi = 300, bg = "white")
   file
 }
