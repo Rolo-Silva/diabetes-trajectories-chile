@@ -928,6 +928,72 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025)
                    axis.text.x = ggplot2::element_text(size = 9, colour = ink))
 }
 
+# Trend panel 2014-2025, % of people with diabetes: care coverage
+# (enrolled / need, prevalence range), public programme contribution
+# (enrolled with HbA1c < 7% / need, prevalence range) and modelled national
+# effective coverage (joint bootstrap), with the 2017 survey estimate.
+# Colours match the projected cascade (blue enrolled, dark green public,
+# light green outside the programme).
+effcov_fig_trend_pct <- function(ec, national_ec, boot) {
+  d <- effcov_cascade_data(ec, boot); p <- d$p
+  s_c <- "Enrolled in the public programme"
+  s_n <- "Treated with HbA1c below 7%, in or\noutside the public programme (projected)"
+  s_p <- "Enrolled with HbA1c below 7%\n(public programme)"
+  lines <- rbind(
+    data.frame(series = s_c, year = p$year, value = 100 * p$care_coverage, lo = 100 * d$lo$care_coverage, hi = 100 * d$hi$care_coverage),
+    data.frame(series = s_n, year = p$year, value = 100 * d$ns$national, lo = 100 * d$ns$national_lower, hi = 100 * d$ns$national_upper),
+    data.frame(series = s_p, year = p$year, value = 100 * p$effective_coverage, lo = 100 * d$lo$effective_coverage,
+               hi = 100 * d$hi$effective_coverage))
+  lines$series <- factor(lines$series, c(s_c, s_n, s_p))
+  cols <- stats::setNames(c("#3182bd", "#66bd63", "#1a9850"), c(s_c, s_n, s_p))
+  gap <- data.frame(year = p$year, ymin = 100 * p$effective_coverage, ymax = 100 * d$ns$national)
+  nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+  ens <- data.frame(year = 2017, value = 100 * nat$estimate, lo = 100 * nat$lower, hi = 100 * nat$upper)
+  last <- lines[lines$year == max(p$year), ]
+  last$label <- sprintf("%s\n%.1f%% (%.1f to %.1f)", last$series, last$value, last$lo, last$hi)
+  last$dy <- c(0, 2.5, -2.5)
+  ink <- effcov_ink[["primary"]]
+  ggplot2::ggplot(lines, ggplot2::aes(year, value)) +
+    ggplot2::geom_ribbon(data = gap, ggplot2::aes(year, ymin = ymin, ymax = ymax), inherit.aes = FALSE, fill = "#a6d96a", alpha = 0.45) +
+    ggplot2::geom_ribbon(ggplot2::aes(ymin = lo, ymax = hi, fill = series), alpha = 0.15) +
+    ggplot2::geom_line(ggplot2::aes(colour = series), linewidth = 1) +
+    ggplot2::geom_point(ggplot2::aes(colour = series), size = 1.3) +
+    ggplot2::geom_errorbar(data = ens, ggplot2::aes(x = year, ymin = lo, ymax = hi), inherit.aes = FALSE, width = 0.25, linewidth = 0.5, colour = ink) +
+    ggplot2::geom_point(data = ens, ggplot2::aes(year, value), inherit.aes = FALSE, shape = 23, size = 2.8, fill = "white", colour = ink, stroke = 0.9) +
+    ggplot2::annotate("text", x = 2017.25, y = ens$hi + 1, hjust = 0, vjust = 0, size = 2.7, colour = ink, lineheight = 0.9,
+                      label = sprintf("Measured in the 2016-17\nnational health survey:\n%.1f%% (%.1f to %.1f)", ens$value, ens$lo, ens$hi)) +
+    ggplot2::geom_text(data = last, ggplot2::aes(x = year + 0.3, y = value + dy, label = label, colour = series), hjust = 0, size = 2.7,
+                       lineheight = 0.9, fontface = "bold") +
+    ggplot2::scale_colour_manual(values = cols, guide = "none") + ggplot2::scale_fill_manual(values = cols, guide = "none") +
+    ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 2)) +
+    ggplot2::scale_y_continuous(limits = c(0, 62), breaks = seq(0, 60, 10), labels = function(x) paste0(x, "%"), expand = c(0, 0)) +
+    ggplot2::coord_cartesian(xlim = c(2014, 2025), clip = "off") +
+    ggplot2::labs(title = "Share of people with diabetes aged 15 to 79, 2014 to 2025",
+                  subtitle = "95% intervals; light green: treated with HbA1c below 7% outside the public programme",
+                  x = NULL, y = "% of people with diabetes") +
+    effcov_theme() +
+    ggplot2::theme(plot.margin = ggplot2::margin(5, 175, 5, 5), plot.title = ggplot2::element_text(face = "bold", size = 11),
+                   plot.subtitle = ggplot2::element_text(size = 8.5))
+}
+
+# Figure 1, two panels: (A) projected care cascade in millions for one year,
+# (B) the 2014-2025 trend in % of people with diabetes
+effcov_fig_cascade_trend <- function(ec, national_ec, boot, cascade, year = 2025) {
+  a <- effcov_fig_cascade_year(ec, national_ec, boot, cascade, year) +
+    ggplot2::labs(title = sprintf("Projected care cascade, %d", year), caption = NULL,
+                  subtitle = "Millions of people with 95% intervals; below each count, %\nof people with diabetes. Dashed outline: projected.")
+  b <- effcov_fig_trend_pct(ec, national_ec, boot)
+  patchwork::wrap_plots(a, b, widths = c(1.15, 1)) +
+    patchwork::plot_annotation(
+      tag_levels = "A",
+      title = "Diabetes care in Chile, people aged 15 to 79",
+      caption = paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey applied to ",
+                       "each year's population; control outside the public programme held at its 2017 share of people with diabetes.\n",
+                       "Diagnosis and treatment were not measured after 2017. Public programme counts are complete records."),
+      theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13),
+                             plot.caption = ggplot2::element_text(size = 8, hjust = 0)))
+}
+
 # Option 2: icon array of 100 people, 2017 (rounded to whole people; the
 # three groups add to 100)
 effcov_fig_icons_2017 <- function(ec, national_ec, boot, cascade = NULL) {
@@ -964,17 +1030,18 @@ effcov_fig_icons_2017 <- function(ec, national_ec, boot, cascade = NULL) {
 # effcov_fig1(): Figure 1 by style ("two_panel", "need", "need_split"); one
 # switch used by the paper outputs and the IDF abstract figure
 effcov_fig1 <- function(ec, national_ec, boot, style = "two_panel", cascade = NULL) {
-  if (style %in% c("cascade_2017", "cascade_2025") && is.null(cascade)) stop("Style cascade_2017 needs the ENS cascade", call. = FALSE)
+  if (style %in% c("cascade_2017", "cascade_2025", "cascade_2025_trend") && is.null(cascade)) stop("Style cascade_2017 needs the ENS cascade", call. = FALSE)
   switch(style,
          cascade_2017 = effcov_fig_cascade_2017(ec, national_ec, boot, cascade),
          cascade_2025 = effcov_fig_cascade_year(ec, national_ec, boot, cascade, 2025),
+         cascade_2025_trend = effcov_fig_cascade_trend(ec, national_ec, boot, cascade, 2025),
          icons_2017 = effcov_fig_icons_2017(ec, national_ec, boot, cascade),
          two_panel = effcov_fig_two_panel(ec, national_ec, boot),
          need = effcov_fig_need(ec, national_ec, boot, split_unmet = FALSE),
          need_split = effcov_fig_need(ec, national_ec, boot, split_unmet = TRUE),
          stop("Unknown Figure 1 style: ", style, call. = FALSE))
 }
-effcov_fig1_size <- function(style) switch(style, two_panel = c(10, 5.6), cascade_2017 = c(8.5, 6), cascade_2025 = c(10.5, 6.4), icons_2017 = c(9.5, 6), c(10, 5.8))
+effcov_fig1_size <- function(style) switch(style, two_panel = c(10, 5.6), cascade_2017 = c(8.5, 6), cascade_2025 = c(10.5, 6.4), cascade_2025_trend = c(17, 7), icons_2017 = c(9.5, 6), c(10, 5.8))
 
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png",
                                     style = "two_panel", cascade = NULL) {
