@@ -905,7 +905,7 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                                        100 * op$estimate, 100 * op$lower, 100 * op$upper)))
   fills <- c(grey = "#9e9e9e", enrolled = "#6baed6", stats::setNames(c("#1a9850", "#a6d96a"), c(l_pub, l_out)))
   ink <- effcov_ink[["primary"]]
-  ctrl <- NULL
+  ctrl <- NULL; arr <- NULL
   cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey ",
                 "applied to ", year, " population;\ncontrol outside the public programme held at its 2017 share of ",
                 "people with diabetes. Diagnosis and treatment were not measured after 2017.")
@@ -919,8 +919,16 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     seg <- seg[seg$x %in% keep, ]; seg$x <- unname(remap[as.character(seg$x)])
     segl$x <- length(keep)
     ctrl <- NULL
+    stp <- list(boot[boot$quantity == "step_diagnosed_of_need", ][1, ], boot[boot$quantity == "step_treated_of_diagnosed", ][1, ],
+                bo("step_controlled_of_treated"))
+    if (any(vapply(stp, function(r) is.null(r) || nrow(r) != 1 || is.na(r$estimate), logical(1))))
+      stop("Bootstrap lacks cascade step proportions; rerun national_ec_bootstrap", call. = FALSE)
+    arr <- data.frame(x = 1:3 + 0.34, xend = 2:4 - 0.34, y = bars$est[1:3] * 0.5 + bars$est[2:4] * 0.5,
+                      label = vapply(stp, function(r) sprintf("%.0f%%\n(%.0f to %.0f)", 100 * r$estimate, 100 * r$lower, 100 * r$upper), ""))
+    arr$y <- pmin(bars$est[1:3], bars$est[2:4]) * 0.82
     cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey ",
-                  "applied to ", year, " population;\ncontrol outside the public programme held at its 2017 share of people with diabetes.")
+                  "applied to ", year, " population;\ncontrol outside the public programme held at its 2017 share of people with diabetes. ",
+                  "Arrows: % of the previous bar reaching the next, with 95% intervals.")
   }
   if (identical(steps, "short")) {
     keep <- c(1, 4, 5); remap <- stats::setNames(seq_along(keep), keep)
@@ -942,6 +950,11 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                        lineheight = 0.9, colour = ink) +
     ggplot2::geom_segment(data = segl, ggplot2::aes(x = x + 0.33, xend = x + 0.43, y = y, yend = y), colour = ink, linewidth = 0.3) +
     ggplot2::geom_text(data = segl, ggplot2::aes(x + 0.46, y, label = label), hjust = 0, size = 2.7, lineheight = 0.88, colour = ink) +
+    (if (!is.null(arr)) list(
+      ggplot2::geom_segment(data = arr, ggplot2::aes(x = x, xend = xend, y = y, yend = y), colour = ink, linewidth = 0.5,
+                            arrow = grid::arrow(length = grid::unit(0.12, "cm"), type = "closed")),
+      ggplot2::geom_label(data = arr, ggplot2::aes(x = (x + xend) / 2, y = y, label = label), size = 2.7, lineheight = 0.88,
+                          colour = ink, fill = "white", label.size = 0, label.padding = grid::unit(0.1, "lines"), vjust = -0.25))) +
     (if (!is.null(ctrl)) ggplot2::geom_text(data = ctrl, ggplot2::aes(x, y, label = label), size = 2.9, lineheight = 0.9,
                                              fontface = "bold", colour = ink)) +
     ggplot2::scale_fill_manual(values = fills, guide = "none") +
