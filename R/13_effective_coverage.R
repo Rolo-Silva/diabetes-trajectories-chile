@@ -595,6 +595,7 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
   prev_cell <- t(vapply(cells, function(k) { i <- d$cell == k; colSums(d$fpg_or_dx[i] * W[i, , drop = FALSE]) / colSums(W[i, , drop = FALSE]) },
                         numeric(ncol(W))))                         # cells x (1 + reps)
   prev_ec <- sw(d$ec_treated) / colSums(W)
+  prev_ec_non_fonasa <- sw(d$ec_treated * (d$insurance != "FONASA")) / colSums(W)
   ec_ratio <- sw(d$ec_treated) / sw(d$fpg_or_dx)
 
   # 2010 cells, drawn independently (column 1 = published value)
@@ -628,6 +629,11 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
   outside <- (treated_controlled_n - pub_ref) / need[iref, ]
   national <- sweep(public, 2, outside, "+")
   share <- pub_ref / treated_controlled_n
+  # split of the outside part: people treated and controlled without FONASA
+  # (ISAPRE, other or none), and FONASA beneficiaries treated and controlled
+  # beyond the programme count (sums exactly to the outside part)
+  outside_non_fonasa <- prev_ec_non_fonasa * pop_ref / need[iref, ]
+  outside_fonasa <- outside - outside_non_fonasa
 
   summ <- function(quantity, year, x) {
     x <- matrix(x, ncol = ncol(W))
@@ -641,6 +647,8 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
     summ("national_treated_controlled_n", year_ref, treated_controlled_n),
     summ("public_share_of_treated_controlled", year_ref, share),
     summ("outside_programme_points", year_ref, outside),
+    summ("outside_non_fonasa_points", year_ref, outside_non_fonasa),
+    summ("outside_fonasa_points", year_ref, outside_fonasa),
     summ("need", years, need),
     summ("public_contribution", years, public),
     summ("national_ec_modelled", years, national))
