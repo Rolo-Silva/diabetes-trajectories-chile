@@ -881,27 +881,27 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     pubp <- data.frame(estimate = p$effective_coverage, lower = lo$effective_coverage, upper = hi$effective_coverage)
   if (abs((p$controlled + ou$estimate) - tc$estimate) > 1e-6 * tc$estimate) stop("Public and outside parts do not add to the bar", call. = FALSE)
   f2 <- function(x) sprintf("%.2f", x / M)
-  pc <- function(e, l, u) sprintf("%.1f%% (%.1f to %.1f)", 100 * e, 100 * l, 100 * u)
+  pc <- function(e, l, u) sprintf("%.1f%% (%.1f\u2013%.1f)", 100 * e, 100 * l, 100 * u)
   st <- c("People with\ndiabetes\n(projected)", "Diagnosed\n(projected, 2017\nproportions)", "Receiving\ntreatment\n(projected, 2017\nproportions)",
           "Enrolled in\nthe public\nprogramme", "Treated with\nHbA1c below 7%\n(projected)")
   bars <- data.frame(x = 1:5, est = c(nd$estimate, dg$estimate, tr$estimate, p$in_care, tc$estimate) / M,
                      lo = c(nd$lower, dg$lower, tr$lower, NA, tc$lower) / M, hi = c(nd$upper, dg$upper, tr$upper, NA, tc$upper) / M,
                      modelled = c(TRUE, TRUE, TRUE, FALSE, TRUE))
-  bars$label <- c(sprintf("%s\n(%s to %s)\n100%%", f2(nd$estimate), f2(nd$lower), f2(nd$upper)),
-                  sprintf("%s\n(%s to %s)\n%s", f2(dg$estimate), f2(dg$lower), f2(dg$upper),
+  bars$label <- c(sprintf("%s\n(%s\u2013%s)\n100%%", f2(nd$estimate), f2(nd$lower), f2(nd$upper)),
+                  sprintf("%s\n(%s\u2013%s)\n%s", f2(dg$estimate), f2(dg$lower), f2(dg$upper),
                           pc(cg("aware")$estimate, cg("aware")$lower, cg("aware")$upper)),
-                  sprintf("%s\n(%s to %s)\n%s", f2(tr$estimate), f2(tr$lower), f2(tr$upper),
+                  sprintf("%s\n(%s\u2013%s)\n%s", f2(tr$estimate), f2(tr$lower), f2(tr$upper),
                           pc(cg("treated_any")$estimate, cg("treated_any")$lower, cg("treated_any")$upper)),
                   sprintf("%s\n(complete count)\n%s", f2(p$in_care), pc(p$care_coverage, lo$care_coverage, hi$care_coverage)),
-                  sprintf("%s\n(%s to %s)\n%s", f2(tc$estimate), f2(tc$lower), f2(tc$upper), pc(nat$estimate, nat$lower, nat$upper)))
+                  sprintf("%s\n(%s\u2013%s)\n%s", f2(tc$estimate), f2(tc$lower), f2(tc$upper), pc(nat$estimate, nat$lower, nat$upper)))
   l_pub <- "In the public programme"; l_out <- "Outside the public programme"
   seg <- data.frame(x = c(1:4, 5, 5), part = factor(c("grey", "grey", "grey", "enrolled", l_pub, l_out),
                                                      c(l_out, l_pub, "enrolled", "grey")),
                     y = c(bars$est[1:4], p$controlled / M, ou$estimate / M))
   segl <- data.frame(x = 5, y = c(p$controlled / M / 2, (p$controlled + ou$estimate / 2) / M),
-                     label = c(sprintf("Public programme:\n%s (complete count)\n%.1f%% (%.1f to %.1f)", f2(p$controlled),
+                     label = c(sprintf("Public programme:\n%s (complete count)\n%.1f%% (%.1f\u2013%.1f)", f2(p$controlled),
                                        100 * pubp$estimate, 100 * pubp$lower, 100 * pubp$upper),
-                               sprintf("Outside the programme:\n%s (%s to %s)\n%.1f%% (%.1f to %.1f)", f2(ou$estimate), f2(ou$lower), f2(ou$upper),
+                               sprintf("Outside the programme:\n%s (%s\u2013%s)\n%.1f%% (%.1f\u2013%.1f)", f2(ou$estimate), f2(ou$lower), f2(ou$upper),
                                        100 * op$estimate, 100 * op$lower, 100 * op$upper)))
   fills <- c(grey = "#9e9e9e", enrolled = "#6baed6", stats::setNames(c("#1a9850", "#a6d96a"), c(l_pub, l_out)))
   ink <- effcov_ink[["primary"]]
@@ -926,20 +926,20 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     top <- pmax(bars$est, bars$hi, na.rm = TRUE) + 0.05
     arr <- data.frame(x = 1:3 + 0.05, xend = 2:4 - 0.08, y = top[1:3], yend = top[2:4],
                       lx = 1:3 + 0.42, ly = top[1:3] + 0.05,
-                      label = vapply(stp, function(r) sprintf("%.0f%% (%.0f to %.0f)", 100 * r$estimate, 100 * r$lower, 100 * r$upper), ""))
+                      label = vapply(stp, function(r) sprintf("%.0f%% (%.0f\u2013%.0f)", 100 * r$estimate, 100 * r$lower, 100 * r$upper), ""))
     # counts inside the tall bars (below the interval), last bar's count to its right
     bars$label[1:3] <- sub(" \\(", "\n(", sub("\n([0-9.]+%) ", "\n\\1\n", bars$label[1:3]))
     bars$lx <- bars$x; bars$ly <- bars$lo - 0.05; bars$vj <- 1; bars$hj <- 0.5; bars$lcol <- "white"
     bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.06, 0, 0, ink)
-    bars$label[4] <- sprintf("%s million\n(%s to %s)", f2(tc$estimate), f2(tc$lower), f2(tc$upper))
+    bars$label[4] <- sprintf("%s million\n(%s\u2013%s)", f2(tc$estimate), f2(tc$lower), f2(tc$upper))
     # main result, large
     big <- data.frame(x = 4.46, y = bars$est[4] + c(0.36, 0.24), sz = c(8, 4.2),
-                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("(%.1f to %.1f)", 100 * nat$lower, 100 * nat$upper)))
+                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("(%.1f\u2013%.1f)", 100 * nat$lower, 100 * nat$upper)))
     st[length(st)] <- "Effective\ncoverage\n(modelled)"
     cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey applied to ", year,
                   " population. Effective coverage = treated with HbA1c below 7%.\n",
                   "Public part: people enrolled in the public programme with HbA1c below 7% (programme records; treatment not verified). ",
-                  sprintf("Outside part: %.1f points (%.1f to %.1f) of people with diabetes,\nmeasured in the 2016-17 survey and held fixed. ",
+                  sprintf("Outside part: %.1f points (%.1f\u2013%.1f) of people with diabetes,\nmeasured in the 2016-17 survey and held fixed. ",
                           100 * op$estimate[1], 100 * op$lower[1], 100 * op$upper[1]),
                   "Arrows: % of the previous bar reaching the next.")
   }
