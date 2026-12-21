@@ -937,7 +937,7 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     # first bar: crude prevalence among all people aged 15 to 79 (Rolando 2026-12-21)
     bars$label[1] <- sprintf("%s\n%.1f%% of\npeople\n15\u201379", f2(nd$estimate), 100 * nd$estimate / p$population)
     bars$lx <- bars$x; bars$ly <- bars$lo - 0.05; bars$vj <- 1; bars$hj <- 0.5; bars$lcol <- "white"
-    bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.06, 0, 0, ink)
+    bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.10, 0, 0, ink)
     bars$label[4] <- sprintf("%s million", f2(tc$estimate))
     # main result, large
     # the two results in the title, highlighted (Rolando 2026-12-21): national effective
@@ -946,20 +946,20 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     if (is.null(psh)) stop("Bootstrap lacks public_share_modelled; rerun national_ec_bootstrap", call. = FALSE)
     e4 <- bars$est[4]; pc4 <- p$controlled / M
     big <- data.frame(x = 4.46, sz = c(3.6, 8, 3.8, 3.6, 8, 3.3),
-                      y = c(2.07, 1.86, 1.82, 1.47, 1.26, 1.22),
+                      y = c(2.12, 1.86, 1.82, 1.52, 1.26, 1.22),
                       vj = c(0, 0, 1, 0, 0, 1),
                       col = c(ink, ink, ink, "#1a9850", "#1a9850", "#1a9850"),
                       label = c("Effective coverage", sprintf("%.1f%%", 100 * nat$estimate),
                                 sprintf("(%.1f\u2013%.1f)", 100 * nat$lower, 100 * nat$upper),
                                 "Public programme", sprintf("%.1f%%", 100 * pubp$estimate),
-                                sprintf("(%.1f\u2013%.1f); %s million;\n%.0f%% (%.0f\u2013%.0f) of\neffective coverage",
+                                sprintf("(%.1f\u2013%.1f); %s million\n%.0f%% (%.0f\u2013%.0f) of\neffective coverage",
                                         100 * pubp$lower, 100 * pubp$upper, f2(p$controlled),
                                         100 * psh$estimate, 100 * psh$lower, 100 * psh$upper)))
     segl <- segl[2, ]  # outside label only; the public part is labelled in big type
     segl$label <- sprintf("Outside the\nprogramme:\n%s (%.1f%%)", f2(ou$estimate), 100 * op$estimate[1])
     st[length(st)] <- "Effective\ncoverage\n(modelled)"
     st[2:3] <- c("Diagnosed\n(projected)", "Receiving\ntreatment\n(projected)")
-    cap <- "Projected from the 2016-17 national health survey; HbA1c below 7% is a proxy for effective care. Arrows: % reaching the next bar."
+    cap <- "Projected from the 2016-17 national health survey; HbA1c below 7% is a proxy for effective care.\nArrows: % reaching the next bar."
   }
   if (identical(steps, "short")) {
     keep <- c(1, 4, 5); remap <- stats::setNames(seq_along(keep), keep)
@@ -998,7 +998,7 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     ggplot2::scale_y_continuous(limits = c(0, max(bars$hi, na.rm = TRUE) * 1.25), labels = function(x) sprintf("%.1f", x),
                                 expand = c(0, 0)) +
     ggplot2::labs(title = sprintf("Diabetes care cascade, Chile, ages 15 to 79, %d", year),
-                  subtitle = paste0(if (identical(steps, "nested")) "Millions; below each count, % of people with diabetes.\nError bars and parentheses: 95% uncertainty ranges. "
+                  subtitle = paste0(if (identical(steps, "nested")) "Millions; below each count, % of people with diabetes.\nError bars and parentheses: 95% uncertainty ranges.\n"
                                     else "Millions of people, with 95% intervals; below each count, % of people with diabetes. ",
                                     if (identical(steps, "nested")) "Dashed: projected. " else "Dashed outline: projected.\n",
                                     if (identical(steps, "nested")) "Public programme: registry count."
@@ -1123,7 +1123,7 @@ effcov_fig1 <- function(ec, national_ec, boot, style = "two_panel", cascade = NU
          need_split = effcov_fig_need(ec, national_ec, boot, split_unmet = TRUE),
          stop("Unknown Figure 1 style: ", style, call. = FALSE))
 }
-effcov_fig1_size <- function(style) switch(style, two_panel = c(10, 5.6), cascade_2017 = c(8.5, 6), cascade_2025 = c(7, 5.2), cascade_2025_trend = c(16, 7), icons_2017 = c(9.5, 6), c(10, 5.8))
+effcov_fig1_size <- function(style) switch(style, two_panel = c(10, 5.6), cascade_2017 = c(8.5, 6), cascade_2025 = c(6, 4.7), cascade_2025_trend = c(16, 7), icons_2017 = c(9.5, 6), c(10, 5.8))
 
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png",
                                     style = "two_panel", cascade = NULL) {
