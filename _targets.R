@@ -671,6 +671,26 @@ list(
                               effective_coverage$population_source == "ine_base2017", ]
     estimate_ens_national_ec(ens_2016, rem_2017 = list(population = r$population, controlled = r$controlled))
   }),
+  # Joint uncertainty of national effective coverage, the public contribution
+  # and the part outside the programme, from the same ENS replicate (Rolando
+  # 2026-12-21), and the direct ENS estimate of the non-FONASA part
+  tar_target(national_ec_bootstrap, {
+    r <- effective_coverage[effective_coverage$id_region == "00" & effective_coverage$scenario == "linear" &
+                              effective_coverage$definition == "fpg_or_dx" &
+                              effective_coverage$population_source == "ine_base2017", ]
+    bootstrap_national_ec(ens_2016, ens_2010_report, ine_population, r, reps = 1000, seed = 20261221)
+  }),
+  tar_target(ens_non_public_direct, estimate_ens_non_public_direct(ens_2016)),
+  tar_target(national_ec_bootstrap_files, {
+    dir.create("outputs/effective_coverage", recursive = TRUE, showWarnings = FALSE)
+    f <- c("outputs/effective_coverage/national_ec_joint_bootstrap.csv",
+           "outputs/effective_coverage/ens_non_public_direct_2017.csv")
+    b <- national_ec_bootstrap
+    b$cor_public_outside_2017 <- attr(b, "cor_public_outside_ref")
+    utils::write.csv(b, f[1], row.names = FALSE)
+    utils::write.csv(ens_non_public_direct, f[2], row.names = FALSE)
+    f
+  }, format = "file"),
   tar_target(ens_national_ec_file, {
     path <- "outputs/effective_coverage/ens_national_ec_2017.csv"
     dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)

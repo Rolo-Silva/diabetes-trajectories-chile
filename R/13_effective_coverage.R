@@ -542,3 +542,134 @@ make_effective_coverage <- function(cascade, prevalence_years, population, popul
   out$in_care_exceeds_need <- out$in_care > out$need
   out[order(out$definition, out$scenario, out$id_region, out$year), ]
 }
+
+# -------------------------------------------------------------------------
+# Joint uncertainty of national effective coverage and its two parts
+# (requested by Rolando 2026-12-21).
+# The public contribution E_t = controlled_t / need_t and the part outside
+# the programme, (people treated and controlled - public count) / need_2017,
+# share the ENS 2016-17 prevalence through need. Earlier intervals varied
+# them separately and combined them as independent errors. Here every
+# replicate of the ENS sample gives, from the same draw, the sex x age
+# prevalence (hence need in every year), the prevalence of people treated
+# and controlled and the national ratio, so all quantities move together.
+# Replicates: Rao-Wu rescaling bootstrap of PSUs within strata (n_h - 1
+# PSUs drawn with replacement, weights rescaled by n_h / (n_h - 1)); a
+# stratum with one PSU keeps its weights (no variance contribution, as
+# survey.lonely.psu = "certainty"). The ENS 2009-10 cells (published tables,
+# no microdata) are drawn independently as normal(prevalence, se), truncated
+# at 0; they affect only 2011-2016 through the linear interpolation.
+# Intervals: 2.5th and 97.5th percentiles of the replicates; alpha 0.05.
+# The point estimates are the full-sample values and equal the primary ones
+# (checked).
+# -------------------------------------------------------------------------
+
+rao_wu_multipliers <- function(strata, psu, reps, seed) {
+  set.seed(seed)
+  id <- paste(strata, psu, sep = "\r")
+  u <- unique(data.frame(strata = strata, id = id, stringsAsFactors = FALSE))
+  u <- u[order(u$strata, u$id), ]
+  m <- matrix(1, nrow(u), reps)
+  for (h in unique(u$strata)) {
+    i <- which(u$strata == h); n <- length(i)
+    if (n < 2) next
+    m[i, ] <- vapply(seq_len(reps), function(r) tabulate(sample.int(n, n - 1, replace = TRUE), n) * n / (n - 1),
+                     numeric(n))
+  }
+  m[match(id, u$id), , drop = FALSE]
+}
+
+# ens: read_ens_2017(); report2010: read_ens_2010_report(); population:
+# read_ine_population() (region x year x sex x age); ec_national: rows of
+# make_effective_coverage() for Chile (id_region "00"), primary scenario
+# (linear, fpg_or_dx, INE base 2017), one per year.
+bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps = 1000, seed = 20261221,
+                                  year_ref = 2017, w1 = 2010, w2 = 2017) {
+  d <- ens_design(ens)$variables
+  d <- d[!is.na(d$fpg_or_dx), ]
+  d$ec_treated <- as.numeric(d$fpg_or_dx == 1 & d$treated_any & !is.na(d$hba1c) & d$hba1c < 7)
+  d$cell <- paste(d$sex, d$age_lower)
+  cells <- sort(unique(d$cell))
+  W <- d$weight * cbind(1, rao_wu_multipliers(d$strata, d$psu, reps, seed))
+  sw <- function(x) colSums(x * W)
+  prev_cell <- t(vapply(cells, function(k) { i <- d$cell == k; colSums(d$fpg_or_dx[i] * W[i, , drop = FALSE]) / colSums(W[i, , drop = FALSE]) },
+                        numeric(ncol(W))))                         # cells x (1 + reps)
+  prev_ec <- sw(d$ec_treated) / colSums(W)
+  ec_ratio <- sw(d$ec_treated) / sw(d$fpg_or_dx)
+
+  # 2010 cells, drawn independently (column 1 = published value)
+  r10 <- report2010$prevalence[report2010$prevalence$definition == "fpg_or_dx", ]
+  set.seed(seed + 1)
+  p10 <- t(vapply(cells, function(k) {
+    j <- which(paste(r10$sex, r10$age_lower) == k)
+    if (length(j) != 1) stop("No single 2010 cell for ", k, call. = FALSE)
+    c(r10$prevalence[j], pmax(stats::rnorm(reps, r10$prevalence[j], r10$se[j]), 0))
+  }, numeric(ncol(W))))
+
+  # national population by year x prevalence cell, ages 15-79
+  pop <- population[population$age >= 15 & population$age <= 79, ]
+  pop$cell <- paste(pop$sex, ens_age_groups[findInterval(pop$age, ens_age_groups)])
+  pop <- stats::aggregate(population ~ year + cell, data = pop, FUN = sum)
+  years <- sort(unique(ec_national$year))
+  need <- t(vapply(years, function(y) {
+    tt <- min(max((y - w1) / (w2 - w1), 0), 1)
+    pr <- p10 + (prev_cell - p10) * tt
+    pp <- pop$population[pop$year == y][match(cells, pop$cell[pop$year == y])]
+    if (anyNA(pp)) stop("Population cells missing for ", y, call. = FALSE)
+    colSums(pmin(pr, 1) * pp)
+  }, numeric(ncol(W))))                                            # years x (1 + reps)
+  ecn <- ec_national[match(years, ec_national$year), ]
+  if (any(abs(need[, 1] / ecn$need - 1) > 1e-8)) stop("Full-sample need differs from the primary need", call. = FALSE)
+
+  iref <- which(years == year_ref)
+  pop_ref <- ecn$population[iref]; pub_ref <- ecn$controlled[iref]
+  public <- ecn$controlled / need                                  # years x (1 + reps)
+  treated_controlled_n <- prev_ec * pop_ref
+  outside <- (treated_controlled_n - pub_ref) / need[iref, ]
+  national <- sweep(public, 2, outside, "+")
+  share <- pub_ref / treated_controlled_n
+
+  summ <- function(quantity, year, x) {
+    x <- matrix(x, ncol = ncol(W))
+    q <- apply(x[, -1, drop = FALSE], 1, stats::quantile, probs = c(0.025, 0.975), names = FALSE)
+    data.frame(quantity = quantity, year = year, estimate = x[, 1], lower = q[1, ], upper = q[2, ],
+               se_boot = apply(x[, -1, drop = FALSE], 1, stats::sd), reps = reps,
+               method = "joint replicate bootstrap", stringsAsFactors = FALSE)
+  }
+  out <- rbind(
+    summ("national_ec_survey_ratio", year_ref, ec_ratio),
+    summ("national_treated_controlled_n", year_ref, treated_controlled_n),
+    summ("public_share_of_treated_controlled", year_ref, share),
+    summ("outside_programme_points", year_ref, outside),
+    summ("need", years, need),
+    summ("public_contribution", years, public),
+    summ("national_ec_modelled", years, national))
+  # correlation of the two parts in the reference year (what the earlier
+  # independent combination ignored)
+  attr(out, "cor_public_outside_ref") <- stats::cor(public[iref, -1], outside[-1])
+  out
+}
+
+# estimate_ens_non_public_direct(): sensitivity analysis for the part of
+# national effective coverage outside the public programme, estimated
+# directly in the ENS 2016-17 as people with diabetes who are treated and
+# controlled (HbA1c < 7%) and are not FONASA beneficiaries (ISAPRE, other
+# or none), over all people with diabetes, 15-79; also ISAPRE only and
+# FONASA (for comparison with the public contribution). Ratio estimates
+# with linearised survey SEs, 95% CI, as the other ENS estimates.
+estimate_ens_non_public_direct <- function(ens) {
+  des <- subset(ens_design(ens), !is.na(fpg_or_dx))
+  des <- stats::update(des,
+    ec = as.numeric(fpg_or_dx == 1 & treated_any & !is.na(hba1c) & hba1c < 7),
+    ec_non_fonasa = as.numeric(fpg_or_dx == 1 & treated_any & !is.na(hba1c) & hba1c < 7 & insurance != "FONASA"),
+    ec_isapre = as.numeric(fpg_or_dx == 1 & treated_any & !is.na(hba1c) & hba1c < 7 & insurance == "ISAPRE"),
+    ec_fonasa = as.numeric(fpg_or_dx == 1 & treated_any & !is.na(hba1c) & hba1c < 7 & insurance == "FONASA"))
+  r <- survey::svyratio(~ec + ec_non_fonasa + ec_isapre + ec_fonasa, ~fpg_or_dx, des)
+  n <- with(des$variables, c(sum(fpg_or_dx == 1), sum(fpg_or_dx == 1 & insurance != "FONASA"),
+                             sum(fpg_or_dx == 1 & insurance == "ISAPRE"), sum(fpg_or_dx == 1 & insurance == "FONASA")))
+  e <- unname(stats::coef(r)); se <- unname(survey::SE(r))
+  data.frame(quantity = c("national_ec", "ec_non_fonasa", "ec_isapre", "ec_fonasa"),
+             n_with_diabetes = n, estimate = e, se = se,
+             lower = pmax(e - 1.96 * se, 0), upper = e + 1.96 * se,
+             method = "ENS direct, linearised", stringsAsFactors = FALSE)
+}
