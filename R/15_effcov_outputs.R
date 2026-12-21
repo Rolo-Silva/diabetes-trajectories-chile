@@ -283,7 +283,7 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   if (is.null(national_ec) || is.null(national_boot)) {
     ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
   } else {
-    ggplot2::ggsave(f[4], effcov_fig_idf(ec, national_ec, national_boot), width = 9.5, height = 4.8, dpi = 300, bg = "white")
+    ggplot2::ggsave(f[4], effcov_fig_combined(ec, national_ec, national_boot), width = 10, height = 5, dpi = 300, bg = "white")
   }
   ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names, boot_summary = boot_summaries[["primary"]]), width = 6.5, height = 5, dpi = 300, bg = "white")
@@ -489,9 +489,61 @@ effcov_fig_cascade_n <- function(ec, national_ec, boot) {
                       "People with diabetes in Chile and their care (national, ages 15 to 79)", extra)
 }
 
+# effcov_fig_combined(): Figure 1 (Rolando 2026-12-21). Left axis, % of all
+# people with diabetes: enrolled in the public programme, enrolled with
+# HbA1c < 7%, treated with HbA1c < 7% in any care (modelled) and the 2017
+# survey estimate, with their intervals. Right axis, millions of people:
+# bars for people with diabetes (need, prevalence range as error bars) and,
+# inside them, people enrolled (complete count). Bars are grey and the
+# right axis is labelled, so they are not read against the % axis.
+effcov_fig_combined <- function(ec, national_ec, boot, k = 20) {
+  d <- effcov_cascade_data(ec, boot); p <- d$p; n <- nrow(p)
+  lev <- c("Enrolled in the public programme", "Treated with HbA1c <7%, any care (modelled)",
+           "Enrolled with HbA1c <7%")
+  long <- data.frame(year = rep(p$year, 3), series = factor(rep(lev, each = n), levels = lev),
+                     value = 100 * c(p$care_coverage, d$ns$national, p$effective_coverage),
+                     lo = 100 * c(d$lo$care_coverage, d$ns$national_lower, d$lo$effective_coverage),
+                     hi = 100 * c(d$hi$care_coverage, d$ns$national_upper, d$hi$effective_coverage))
+  last <- long[long$year == max(p$year), ]
+  last$label <- sprintf("%s\n%.1f%%", sub(", any care", ",\nany care", lev), last$value); last$dy <- 0
+  nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+  pt <- data.frame(year = 2017.3, value = 100 * nat$estimate, lo = 100 * nat$lower, hi = 100 * nat$upper, lab_y = 7)
+  pt$label <- sprintf("Measured in the 2017 survey\n%.1f%% (%.1f to %.1f)", pt$value, pt$lo, pt$hi)
+  bars <- data.frame(year = p$year, need = k * p$need / 1e6, need_lo = k * d$hi$need / 1e6,
+                     need_hi = k * d$lo$need / 1e6, enrolled = k * p$in_care / 1e6)
+  grey_need <- "#e3e3e3"; grey_enr <- "#bdbdbd"; ink <- effcov_ink[["primary"]]
+  extra <- list(
+    ggplot2::annotate("segment", x = pt$year, xend = pt$year, y = pt$lo - 0.5, yend = 8, colour = ink,
+                      linewidth = 0.3, linetype = "dotted"),
+    ggplot2::scale_y_continuous(breaks = seq(0, 70, 10), labels = function(x) paste0(x, "%"),
+                                sec.axis = ggplot2::sec_axis(~ . / k, breaks = seq(0, 3.5, 0.5),
+                                                             name = "People, millions (grey bars)")),
+    ggplot2::annotate("rect", xmin = 2013.85, xmax = 2014.15, ymin = 65.5, ymax = 68, fill = grey_need),
+    ggplot2::annotate("text", x = 2014.3, y = 66.75, hjust = 0, size = 3, colour = ink,
+                      label = "People with diabetes, millions (right axis; error bar = 95% range)"),
+    ggplot2::annotate("rect", xmin = 2013.85, xmax = 2014.15, ymin = 61.5, ymax = 64, fill = grey_enr),
+    ggplot2::annotate("text", x = 2014.3, y = 62.75, hjust = 0, size = 3, colour = ink,
+                      label = "Enrolled in the public programme, millions (right axis)"),
+    ggplot2::annotate("text", x = 2014.3, y = 58.5, hjust = 0, size = 3, colour = ink,
+                      label = "Lines: % of all people with diabetes (left axis); bands = 95% intervals"),
+    ggplot2::theme(axis.title.y.right = ggplot2::element_text(colour = effcov_ink[["secondary"]]),
+                   axis.text.y.right = ggplot2::element_text(colour = effcov_ink[["secondary"]])))
+  g <- effcov_cascade_plot(long, last, pt, "% of all people with diabetes (lines)", c(0, 70),
+                           "People with diabetes in Chile and their care (national, ages 15 to 79)", extra)
+  # bars first so the lines are drawn over them
+  g$layers <- c(list(
+    ggplot2::geom_col(data = bars, ggplot2::aes(year, need), inherit.aes = FALSE, fill = grey_need, width = 0.7),
+    ggplot2::geom_col(data = bars, ggplot2::aes(year, enrolled), inherit.aes = FALSE, fill = grey_enr, width = 0.35),
+    ggplot2::geom_errorbar(data = bars, ggplot2::aes(x = year, ymin = need_lo, ymax = need_hi), inherit.aes = FALSE,
+                           width = 0.2, linewidth = 0.35, colour = "#9e9e9e")), g$layers)
+  # direct labels inside the panel, left of the right axis
+  suppressMessages(g + ggplot2::coord_cartesian(xlim = c(2014, 2029.9), ylim = c(0, 70), clip = "off") +
+    ggplot2::theme(plot.margin = ggplot2::margin(8, 8, 5, 5)))
+}
+
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png") {
   set.seed(2027)  # no random step; fixed for the project rule
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
-  ggplot2::ggsave(file, effcov_fig_idf(ec, national_ec, boot), width = 9.5, height = 4.8, dpi = 300, bg = "white")
+  ggplot2::ggsave(file, effcov_fig_combined(ec, national_ec, boot), width = 10, height = 5, dpi = 300, bg = "white")
   file
 }
