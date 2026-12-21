@@ -929,6 +929,9 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                       label = vapply(stp, function(r) sprintf("%.0f%% (%.0f\u2013%.0f)", 100 * r$estimate, 100 * r$lower, 100 * r$upper), ""))
     # counts inside the tall bars (below the interval), last bar's count to its right
     bars$label[1:3] <- sub(" \\(", "\n(", sub("\n([0-9.]+%) ", "\n\\1\n", bars$label[1:3]))
+    # first bar: crude prevalence among all people aged 15 to 79 (Rolando 2026-12-21)
+    bars$label[1] <- sprintf("%s\n(%s\u2013%s)\n%.1f%% of people\naged 15\u201379\n(%.1f\u2013%.1f)", f2(nd$estimate), f2(nd$lower), f2(nd$upper),
+                             100 * nd$estimate / p$population, 100 * nd$lower / p$population, 100 * nd$upper / p$population)
     bars$lx <- bars$x; bars$ly <- bars$lo - 0.05; bars$vj <- 1; bars$hj <- 0.5; bars$lcol <- "white"
     bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.06, 0, 0, ink)
     bars$label[4] <- sprintf("%s million\n(%s\u2013%s)", f2(tc$estimate), f2(tc$lower), f2(tc$upper))
