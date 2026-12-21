@@ -283,7 +283,7 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   if (is.null(national_ec) || is.null(national_boot)) {
     ggplot2::ggsave(f[4], effcov_fig_national(ec), width = 7, height = 4.5, dpi = 300, bg = "white")
   } else {
-    ggplot2::ggsave(f[4], effcov_fig_idf(ec, national_ec, national_boot), width = 8, height = 4.5, dpi = 300, bg = "white")
+    ggplot2::ggsave(f[4], effcov_fig_idf(ec, national_ec, national_boot), width = 9.5, height = 4.8, dpi = 300, bg = "white")
   }
   ggplot2::ggsave(f[5], effcov_fig_regions(ec), width = 6.5, height = 5, dpi = 300, bg = "white")
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names, boot_summary = boot_summaries[["primary"]]), width = 6.5, height = 5, dpi = 300, bg = "white")
@@ -339,8 +339,12 @@ effcov_fig_idf <- function(ec, national_ec, boot) {
   ink <- effcov_ink[["primary"]]
   cols <- stats::setNames(c(ink, effcov_colours[["blue"]], effcov_colours[["orange"]], effcov_colours[["aqua"]]), lev)
   last <- long[long$year == max(long$year), ]
-  last$label <- sprintf("%s %.1f%%", c("National effective coverage", "Care coverage", "Glycaemic control", "Public contribution"),
-                        last$value)
+  last$label <- sprintf("%s %.1f%%", c("National effective coverage (modelled)", "Care coverage", "Glycaemic control",
+                                        "Public contribution"), last$value)
+  last$definition <- c("% of people with diabetes treated with HbA1c <7%",
+                       "% of people with diabetes enrolled in the public programme",
+                       "% of enrolled people with HbA1c <7%",
+                       "% of people with diabetes enrolled with HbA1c <7%")
   nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
   sv <- data.frame(year = 2017.3, value = 100 * nat$estimate, lo = 100 * nat$lower, hi = 100 * nat$upper)
   ggplot2::ggplot(long, ggplot2::aes(year, value, colour = series)) +
@@ -356,8 +360,10 @@ effcov_fig_idf <- function(ec, national_ec, boot) {
                       linewidth = 0.3, linetype = "dotted") +
     ggplot2::annotate("text", x = sv$year, y = 11.5, vjust = 1, size = 3, colour = ink, lineheight = 0.9,
                       label = sprintf("Survey estimate, 2017\n%.1f%% (%.1f to %.1f)", sv$value, sv$lo, sv$hi)) +
-    ggplot2::geom_text(data = last, ggplot2::aes(x = year + 0.25, label = label), hjust = 0, size = 3.2,
+    ggplot2::geom_text(data = last, ggplot2::aes(x = year + 0.25, y = value + 1.4, label = label), hjust = 0, size = 3.2,
                        fontface = "bold", show.legend = FALSE) +
+    ggplot2::geom_text(data = last, ggplot2::aes(x = year + 0.25, y = value - 1.4, label = definition), hjust = 0,
+                       size = 2.8, show.legend = FALSE) +
     ggplot2::annotate("label", x = 2013.8, y = 69, hjust = 0, vjust = 1, size = 3, colour = ink, linewidth = 0,
                       fill = "white", lineheight = 0.95,
                       label = paste("Public contribution = care coverage \u00d7 glycaemic control",
@@ -368,15 +374,17 @@ effcov_fig_idf <- function(ec, national_ec, boot) {
     ggplot2::scale_x_continuous(breaks = seq(2014, 2025, 1), expand = ggplot2::expansion(add = c(0.3, 0.3))) +
     ggplot2::scale_y_continuous(limits = c(0, 70), breaks = seq(0, 70, 10), labels = function(x) paste0(x, "%")) +
     ggplot2::coord_cartesian(xlim = c(2014, 2025), clip = "off") +
-    ggplot2::labs(x = NULL, y = "Share (%)") +
+    ggplot2::labs(title = "Effective coverage of type 2 diabetes care, Chile, national, people aged 15 to 79 years",
+                  x = NULL, y = "Share (%)") +
     effcov_theme() +
-    ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(8, 175, 5, 5),
+    ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(8, 250, 5, 5),
+                   plot.title = ggplot2::element_text(face = "bold", size = 11),
                    axis.text = ggplot2::element_text(size = 9.5))
 }
 
 effcov_write_idf_figure <- function(ec, national_ec, boot, file = "outputs/effcov_paper/idf2027_figure1.png") {
   set.seed(2027)  # no random step; fixed for the project rule
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
-  ggplot2::ggsave(file, effcov_fig_idf(ec, national_ec, boot), width = 8, height = 4.5, dpi = 300, bg = "white")
+  ggplot2::ggsave(file, effcov_fig_idf(ec, national_ec, boot), width = 9.5, height = 4.8, dpi = 300, bg = "white")
   file
 }
