@@ -128,8 +128,10 @@ ens_age_groups <- c(15, 25, 45, 65, 80)
 # read_ens_published(): official age-group figures, both sexes pooled
 # (ENS 2016-17 first results, MINSAL Nov 2017, with ENS 2009-10 recomputed
 # by MINSAL with the same definition). The official 12.3% (ages 15+) is
-# reproduced within 0.4 points by fpg_or_dx in the microdata (11.9%, 12.7%
-# counting diagnosis only in pregnancy). Stored as definition "official".
+# close to fpg_or_dx in the microdata: 12.5% at 15+ with respondents
+# lacking both glucose and diagnosis excluded (11.9% if counted as without
+# diabetes). The official figure is the derived variable DMTayuno, which
+# counts glucose only after >= 8 h fasting (12.4%, weight Fexp_EX1p_Corr). Stored as definition "official".
 read_ens_published <- function(path) {
   x <- utils::read.csv(path, stringsAsFactors = FALSE, comment.char = "#")
   need <- c("wave_year", "age_lower", "age_upper", "sex", "definition", "prevalence", "source")
