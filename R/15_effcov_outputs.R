@@ -933,8 +933,8 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.06, 0, 0, ink)
     bars$label[4] <- sprintf("%s million\n(%s to %s)", f2(tc$estimate), f2(tc$lower), f2(tc$upper))
     # main result, large
-    big <- data.frame(x = 4.46, y = bars$est[4] + c(0.36, 0.24), sz = c(8, 4.2),
-                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("(95%% uncertainty range %.1f to %.1f)", 100 * nat$lower, 100 * nat$upper)))
+    big <- data.frame(x = 4.46, y = bars$est[4] + c(0.47, 0.25), sz = c(8, 3.8),
+                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("95%% uncertainty range\n%.1f to %.1f", 100 * nat$lower, 100 * nat$upper)))
     st[length(st)] <- "Effective\ncoverage\n(modelled)"
     cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey applied to ", year,
                   " population. Effective coverage = treated with HbA1c below 7%.\n",
@@ -971,7 +971,7 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
                           arrow = grid::arrow(length = grid::unit(0.18, "cm"), type = "closed")),
       ggplot2::geom_text(data = arr, ggplot2::aes(x = lx, y = ly, label = label), size = 3, colour = ink, vjust = 0, hjust = 0,
                          fontface = "bold"))) +
-    (if (!is.null(big)) ggplot2::geom_text(data = big, ggplot2::aes(x, y, label = label, size = I(sz)), hjust = 0, vjust = 0, fontface = "bold", colour = "#1a9850")) +
+    (if (!is.null(big)) ggplot2::geom_text(data = big, ggplot2::aes(x, y, label = label, size = I(sz)), hjust = 0, vjust = 0, lineheight = 0.9, fontface = "bold", colour = "#1a9850")) +
     (if (!is.null(ctrl)) ggplot2::geom_text(data = ctrl, ggplot2::aes(x, y, label = label), size = 2.9, lineheight = 0.9,
                                              fontface = "bold", colour = ink)) +
     ggplot2::scale_fill_manual(values = fills, guide = "none") +
