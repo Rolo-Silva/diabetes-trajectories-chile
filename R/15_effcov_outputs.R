@@ -933,15 +933,15 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     bars[4, c("lx", "ly", "vj", "hj", "lcol")] <- list(4.46, bars$est[4] + 0.06, 0, 0, ink)
     bars$label[4] <- sprintf("%s million\n(%s to %s)", f2(tc$estimate), f2(tc$lower), f2(tc$upper))
     # main result, large
-    big <- data.frame(x = 4.46, y = bars$est[4] + c(0.47, 0.25), sz = c(8, 3.8),
-                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("95%% uncertainty range\n%.1f to %.1f", 100 * nat$lower, 100 * nat$upper)))
+    big <- data.frame(x = 4.46, y = bars$est[4] + c(0.36, 0.24), sz = c(8, 4.2),
+                      label = c(sprintf("%.1f%%", 100 * nat$estimate), sprintf("(%.1f to %.1f)", 100 * nat$lower, 100 * nat$upper)))
     st[length(st)] <- "Effective\ncoverage\n(modelled)"
     cap <- paste0("Projected: prevalence, diagnosis and treatment proportions from the 2016-17 national health survey applied to ", year,
                   " population. Effective coverage = treated with HbA1c below 7%.\n",
                   "Public part: people enrolled in the public programme with HbA1c below 7% (programme records; treatment not verified). ",
                   sprintf("Outside part: %.1f points (%.1f to %.1f) of people with diabetes,\nmeasured in the 2016-17 survey and held fixed. ",
                           100 * op$estimate[1], 100 * op$lower[1], 100 * op$upper[1]),
-                  "Arrows: % of the previous bar reaching the next, with 95% intervals.")
+                  "Arrows: % of the previous bar reaching the next.")
   }
   if (identical(steps, "short")) {
     keep <- c(1, 4, 5); remap <- stats::setNames(seq_along(keep), keep)
@@ -979,7 +979,8 @@ effcov_fig_cascade_year <- function(ec, national_ec, boot, cascade, year = 2025,
     ggplot2::scale_y_continuous(limits = c(0, max(bars$hi, na.rm = TRUE) * 1.25), labels = function(x) sprintf("%.1f", x),
                                 expand = c(0, 0)) +
     ggplot2::labs(title = sprintf("People with diabetes aged 15 to 79 in Chile, %d: projected care cascade", year),
-                  subtitle = paste0("Millions of people, with 95% intervals; below each count, % of people with diabetes. ",
+                  subtitle = paste0(if (identical(steps, "nested")) "Millions of people; below each count, % of people with diabetes. In parentheses: 95% uncertainty ranges. "
+                                    else "Millions of people, with 95% intervals; below each count, % of people with diabetes. ",
                                     "Dashed outline: projected.\n",
                                     if (identical(steps, "nested")) "The public programme count (HbA1c below 7%) is a complete record."
                                     else "Programme counts (enrolled; public programme with HbA1c below 7%) are complete records."),
