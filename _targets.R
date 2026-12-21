@@ -845,8 +845,22 @@ list(
                                      servicio = joint_bootstrap_servicio_summary),
                national_ec = ens_national_ec
              ),
+             format = "file"),
+
+  # Modelled national effective coverage 2014-2025 (R/15)
+  tar_target(national_ec_series, effcov_national_series(effective_coverage, ens_national_ec)),
+  tar_target(national_ec_series_file, {
+    path <- "outputs/effcov_paper/national_effective_coverage_series.csv"
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    utils::write.csv(national_ec_series, path, row.names = FALSE)
+    path
+  }, format = "file"),
+
+  # IDF 2027 late-breaking abstract figure (R/15)
+  tar_target(effcov_idf_figure,
+             effcov_write_idf_figure(effective_coverage, ens_national_ec),
              format = "file")
-  ), packages = effcov_packages),
+  ), packages = c(effcov_packages, "patchwork")),
 
   tar_target(previous_run_file, "data/previous_run_classes.csv", format = "file"),
   tar_target(
