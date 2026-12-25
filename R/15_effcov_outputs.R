@@ -41,14 +41,25 @@ primary_rows <- function(ec, scenario = "linear") {
   ec[ec$definition == "fpg_or_dx" & ec$scenario == scenario & ec$population_source == "ine_base2017", ]
 }
 
-effcov_table_national <- function(ec) {
+# Bootstrap interval bounds of one quantity for the given years
+# (boot: bootstrap_national_ec(), R/13).
+effcov_boot_bounds <- function(boot, quantity, years) {
+  b <- boot[boot$quantity == quantity, ]
+  b <- b[match(years, b$year), ]
+  if (anyNA(b$lower)) stop("boot lacks ", quantity, "; rerun national_ec_bootstrap", call. = FALSE)
+  b
+}
+
+# boot = NULL: need, C and E carry the prevalence uncertainty range
+# (ci_low / ci_high); with boot, the joint survey bootstrap 95% interval,
+# the one reported for every national figure in the manuscript.
+effcov_table_national <- function(ec, boot = NULL) {
   p <- primary_rows(ec); lo <- primary_rows(ec, "ci_low"); hi <- primary_rows(ec, "ci_high")
   p <- p[p$id_region == "00", ]
   lo <- lo[lo$id_region == "00", ]; hi <- hi[hi$id_region == "00", ]
   m <- function(x, col) x[[col]][match(p$year, x$year)]
-  # Q is a complete count of the register (no sampling interval); need, C
-  # and E carry the prevalence uncertainty range (ci_low / ci_high)
-  data.frame(
+  # Q is a complete count of the register (no sampling interval)
+  out <- data.frame(
     year = p$year,
     need = round(p$need),
     need_low = round(m(lo, "need")),
@@ -64,12 +75,34 @@ effcov_table_national <- function(ec) {
     effective_coverage_low_pct = round(100 * hi$effective_coverage[match(p$year, hi$year)], 1),
     effective_coverage_high_pct = round(100 * lo$effective_coverage[match(p$year, lo$year)], 1)
   )
+  if (!is.null(boot)) {
+    b <- effcov_boot_bounds(boot, "need", p$year)
+    out$need_low <- round(b$lower); out$need_high <- round(b$upper)
+    b <- effcov_boot_bounds(boot, "care_coverage", p$year)
+    out$care_coverage_low_pct <- round(100 * b$lower, 1); out$care_coverage_high_pct <- round(100 * b$upper, 1)
+    b <- effcov_boot_bounds(boot, "public_contribution", p$year)
+    out$effective_coverage_low_pct <- round(100 * b$lower, 1); out$effective_coverage_high_pct <- round(100 * b$upper, 1)
+  }
+  out
 }
 
 # Table 1, panel A: national effective coverage in 2017 (ENS 2016-17, all
 # sectors) and the public programme's contribution (REM 2017).
-effcov_table_national_ec <- function(national_ec) {
+# With boot, intervals are the joint survey bootstrap ones (the manuscript's);
+# without it, the linearised survey CIs. HbA1c < 7% regardless of treatment
+# (national_ec_any) is not in the bootstrap and keeps its linearised CI.
+effcov_table_national_ec <- function(national_ec, boot = NULL) {
   x <- national_ec
+  if (!is.null(boot)) {
+    q <- c("All national_ec_treated" = "national_ec_survey_ratio", "FONASA national_ec_treated" = "national_ec_survey_ratio_fonasa",
+           "ISAPRE national_ec_treated" = "national_ec_survey_ratio_isapre", "All national_controlled_treated_n" = "national_treated_controlled_n",
+           "All public_share_of_national_ec" = "public_share_of_treated_controlled")
+    for (k in names(q)) {
+      i <- which(paste(x$group, x$quantity) == k); b <- effcov_boot_bounds(boot, q[[k]], 2017)
+      if (length(i) != 1 || abs(x$estimate[i] / b$estimate - 1) > 1e-8) stop("Survey and bootstrap estimates differ: ", k, call. = FALSE)
+      x$lower[i] <- b$lower; x$upper[i] <- b$upper
+    }
+  }
   keep <- c("national_ec_treated", "national_ec_any", "national_controlled_treated_n", "public_controlled_n",
             "public_share_of_national_ec")
   x <- x[x$quantity %in% keep, ]
@@ -81,12 +114,28 @@ effcov_table_national_ec <- function(national_ec) {
              unit = ifelse(pct, "percent", "people"), row.names = NULL)
 }
 
-effcov_table_change <- function(change_list) {
+# With boot, the primary scenario also carries bootstrap 95% intervals
+# (periods must start in the first year of the bootstrap).
+effcov_table_change <- function(change_list, boot = NULL) {
   x <- do.call(rbind, lapply(change_list, function(d) d$national))
   x <- x[x$definition == "fpg_or_dx" & x$scenario %in% c("linear", "ci_low", "ci_high", "flat2017", "flat2010", "extrap"), ]
-  data.frame(period = paste(x$year0, x$year1, sep = "-"), scenario = x$scenario,
-             E0_pct = round(100 * x$E0, 1), E1_pct = round(100 * x$E1, 1),
-             dlog_E = round(x$dlog_effective, 3), dlog_C = round(x$dlog_care, 3), dlog_Q = round(x$dlog_control, 3))
+  out <- data.frame(period = paste(x$year0, x$year1, sep = "-"), scenario = x$scenario,
+                    E0_pct = round(100 * x$E0, 1), E1_pct = round(100 * x$E1, 1),
+                    dlog_E = round(x$dlog_effective, 3), dlog_C = round(x$dlog_care, 3), dlog_Q = round(x$dlog_control, 3))
+  if (!is.null(boot)) {
+    if (any(x$year0 != min(boot$year[boot$quantity == "dlog_care_coverage"]))) stop("Periods must start in the first bootstrap year", call. = FALSE)
+    primary <- x$scenario == "linear"
+    add <- function(name, quantity, years, scale, digits) {
+      b <- effcov_boot_bounds(boot, quantity, years)
+      out[[paste0(name, "_low")]] <<- ifelse(primary, round(scale * b$lower, digits), NA)
+      out[[paste0(name, "_high")]] <<- ifelse(primary, round(scale * b$upper, digits), NA)
+    }
+    add("E0_pct", "public_contribution", x$year0, 100, 1)
+    add("E1_pct", "public_contribution", x$year1, 100, 1)
+    add("dlog_E", "dlog_public_contribution", x$year1, 1, 3)
+    add("dlog_C", "dlog_care_coverage", x$year1, 1, 3)
+  }
+  out
 }
 
 effcov_prevalence_specs <- c("flat2017", "flat2010", "extrap", "ci_low", "ci_high")
@@ -277,8 +326,8 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
                         "figure2_regions.png", "figure3_comuna_slopes.png",
                         "table3_footnote_prevalence_scenarios.csv", "tableS1_national_sensitivity.csv",
                         "table1a_national_effective_coverage_2017.csv"))
-  utils::write.csv(effcov_table_national(ec), f[1], row.names = FALSE)
-  utils::write.csv(effcov_table_change(change_list), f[2], row.names = FALSE)
+  utils::write.csv(effcov_table_national(ec, national_boot), f[1], row.names = FALSE)
+  utils::write.csv(effcov_table_change(change_list, national_boot), f[2], row.names = FALSE)
   utils::write.csv(effcov_table_joint(joint_summary, boot_summaries), f[3], row.names = FALSE)
   # Figure 1: national effective coverage 2017 and the public programme (same figure as the IDF 2027 abstract)
   if (is.null(national_ec) || is.null(national_boot)) {
@@ -291,30 +340,26 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names, boot_summary = boot_summaries[["primary"]]), width = 6.5, height = 5, dpi = 300, bg = "white")
   utils::write.csv(effcov_table_joint_scenarios(joint_summary), f[7], row.names = FALSE)
   utils::write.csv(effcov_table_sensitivity(ec), f[8], row.names = FALSE)
-  if (!is.null(national_ec)) utils::write.csv(effcov_table_national_ec(national_ec), f[9], row.names = FALSE) else f <- f[-9]
+  if (!is.null(national_ec)) utils::write.csv(effcov_table_national_ec(national_ec, national_boot), f[9], row.names = FALSE) else f <- f[-9]
   f
 }
 
 # Modelled national effective coverage, 2014-2025: the yearly public
 # programme contribution plus the contribution of care outside the programme,
 # held at its 2017 survey value (people treated and controlled in the ENS
-# 2016-17 minus the 2017 programme count, divided by 2017 need). Intervals for
-# the outside part and the national series come from the joint ENS replicate
-# bootstrap (bootstrap_national_ec(), R/13), in which need, the public part and
-# the outside part move with the same draw; the public part keeps its
-# prevalence uncertainty range, as in Table 1B.
+# 2016-17 minus the 2017 programme count, divided by 2017 need). All intervals
+# come from the joint ENS replicate bootstrap (bootstrap_national_ec(), R/13),
+# in which need, the public part and the outside part move with the same draw.
 effcov_national_series <- function(ec, boot, year_ref = 2017) {
   p <- primary_rows(ec); p <- p[p$id_region == "00", ]; p <- p[order(p$year), ]
-  lo <- primary_rows(ec, "ci_high"); lo <- lo[lo$id_region == "00", ]   # higher prevalence, lower coverage
-  hi <- primary_rows(ec, "ci_low"); hi <- hi[hi$id_region == "00", ]
+  pub <- effcov_boot_bounds(boot, "public_contribution", p$year)
   b <- function(x) boot[boot$quantity == x, ]
   o <- b("outside_programme_points"); o <- o[o$year == year_ref, ]
   n <- b("national_ec_modelled"); n <- n[match(p$year, n$year), ]
   if (any(abs(n$estimate - (p$effective_coverage + o$estimate)) > 1e-10)) stop("Bootstrap point estimates differ from the primary series", call. = FALSE)
   data.frame(year = p$year,
              public = p$effective_coverage,
-             public_lower = lo$effective_coverage[match(p$year, lo$year)],
-             public_upper = hi$effective_coverage[match(p$year, hi$year)],
+             public_lower = pub$lower, public_upper = pub$upper,
              outside = o$estimate, outside_lower = o$lower, outside_upper = o$upper,
              national = n$estimate, national_lower = n$lower, national_upper = n$upper)
 }
@@ -624,14 +669,14 @@ effcov_fig_stacked <- function(ec, national_ec, boot, label_years = c(2014, 2017
 # effcov_fig_two_panel(): Figure 1 (Rolando 2026-12-21). Two panels with
 # the same series, 2014-2025, ages 15-79: (A) % of people with diabetes,
 # (B) millions of people. Series: national effective coverage (modelled;
-# people treated with HbA1c < 7% in any care; joint bootstrap 95% interval),
-# public programme contribution (people enrolled with HbA1c < 7%; prevalence
-# range in A, complete count in B), and in B all people with diabetes
-# (prevalence range). The gap between the two is shaded as control outside
+# people treated with HbA1c < 7% in any care), public programme
+# contribution (people enrolled with HbA1c < 7%; complete count in B), and
+# in B all people with diabetes, with joint bootstrap 95% intervals. The gap between the two is shaded as control outside
 # the public programme. The 2017 survey estimate is a diamond in both.
 effcov_fig_two_panel <- function(ec, national_ec, boot) {
   d <- effcov_cascade_data(ec, boot); p <- d$p; n <- nrow(p)
   if (is.null(d$nn)) stop("boot lacks national_treated_controlled_n_modelled; rerun national_ec_bootstrap", call. = FALSE)
+  b_need <- effcov_boot_bounds(boot, "need", p$year)
   pa <- "A  Share of all people with diabetes (%)"; pb <- "B  Number of people (millions)"
   s_nat <- "Treated with HbA1c below 7%, in or outside the public programme (national, modelled)"
   s_pub <- "Enrolled in the public programme with HbA1c below 7%"
@@ -640,16 +685,16 @@ effcov_fig_two_panel <- function(ec, national_ec, boot) {
     data.frame(panel = pa, series = s_nat, year = p$year, value = 100 * d$ns$national,
                lo = 100 * d$ns$national_lower, hi = 100 * d$ns$national_upper),
     data.frame(panel = pa, series = s_pub, year = p$year, value = 100 * p$effective_coverage,
-               lo = 100 * d$lo$effective_coverage, hi = 100 * d$hi$effective_coverage),
+               lo = 100 * d$ns$public_lower, hi = 100 * d$ns$public_upper),
     data.frame(panel = pb, series = s_nat, year = p$year, value = d$nn$estimate / 1e6,
                lo = d$nn$lower / 1e6, hi = d$nn$upper / 1e6),
     data.frame(panel = pb, series = s_pub, year = p$year, value = p$controlled / 1e6, lo = NA, hi = NA),
     data.frame(panel = pb, series = s_dm, year = p$year, value = p$need / 1e6,
-               lo = d$hi$need / 1e6, hi = d$lo$need / 1e6))
+               lo = b_need$lower / 1e6, hi = b_need$upper / 1e6))
   lines$panel <- factor(lines$panel, c(pa, pb)); lines$series <- factor(lines$series, c(s_nat, s_pub, s_dm))
   gap <- merge(lines[lines$series == s_pub, c("panel", "year", "value")],
                lines[lines$series == s_nat, c("panel", "year", "value")], by = c("panel", "year"), suffixes = c("_pub", "_nat"))
-  nat <- national_ec[national_ec$group == "All" & national_ec$quantity == "national_ec_treated", ]
+  nat <- effcov_boot_bounds(boot, "national_ec_survey_ratio", 2017)
   tc <- boot[boot$quantity == "national_treated_controlled_n" & boot$year == 2017, ]
   ens <- data.frame(panel = factor(c(pa, pb), c(pa, pb)), year = 2017, value = c(100 * nat$estimate, tc$estimate / 1e6),
                     lo = c(100 * nat$lower, tc$lower / 1e6), hi = c(100 * nat$upper, tc$upper / 1e6),

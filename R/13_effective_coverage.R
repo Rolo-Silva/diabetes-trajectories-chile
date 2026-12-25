@@ -597,6 +597,7 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
   prev_ec <- sw(d$ec_treated) / colSums(W)
   prev_ec_non_fonasa <- sw(d$ec_treated * (d$insurance != "FONASA")) / colSums(W)
   ec_ratio <- sw(d$ec_treated) / sw(d$fpg_or_dx)
+  ec_ratio_ins <- function(g) { i <- d$insurance == g; sw(d$ec_treated * i) / sw(d$fpg_or_dx * i) }   # by insurer
   dx_ratio <- sw(d$fpg_or_dx * d$dx) / sw(d$fpg_or_dx)              # diagnosed among people with diabetes
   tr_ratio <- sw(d$fpg_or_dx * d$treated_any) / sw(d$fpg_or_dx)     # any treatment among people with diabetes
 
@@ -630,6 +631,8 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
   treated_controlled_n <- prev_ec * pop_ref
   outside <- (treated_controlled_n - pub_ref) / need[iref, ]
   national <- sweep(public, 2, outside, "+")
+  care <- ecn$in_care / need                                       # care coverage C, years x (1 + reps)
+  since_first <- function(x) sweep(log(x), 2, log(x[1, ]))         # log change since the first year
   share <- pub_ref / treated_controlled_n
   # split of the outside part: people treated and controlled without FONASA
   # (ISAPRE, other or none), and FONASA beneficiaries treated and controlled
@@ -646,6 +649,8 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
   }
   out <- rbind(
     summ("national_ec_survey_ratio", year_ref, ec_ratio),
+    summ("national_ec_survey_ratio_fonasa", year_ref, ec_ratio_ins("FONASA")),
+    summ("national_ec_survey_ratio_isapre", year_ref, ec_ratio_ins("ISAPRE")),
     summ("national_treated_controlled_n", year_ref, treated_controlled_n),
     summ("public_share_of_treated_controlled", year_ref, share),
     summ("outside_programme_points", year_ref, outside),
@@ -656,7 +661,11 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
     summ("treated_n", year_ref, tr_ratio * need[iref, ]),
     summ("outside_programme_n", year_ref, treated_controlled_n - pub_ref),
     summ("need", years, need),
+    summ("care_coverage", years, care),
     summ("public_contribution", years, public),
+    # log changes since the first year (Table 2): both years share the draw
+    summ("dlog_public_contribution", years, since_first(public)),
+    summ("dlog_care_coverage", years, since_first(care)),
     summ("national_ec_modelled", years, national),
     summ("national_treated_controlled_n_modelled", years, national * need),
     summ("public_share_modelled", years, public / national),
