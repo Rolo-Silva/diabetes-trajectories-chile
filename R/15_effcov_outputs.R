@@ -224,7 +224,7 @@ effcov_fig_regions <- function(ec) {
     ggplot2::scale_colour_manual(values = c("2017" = effcov_colours[["blue"]], "2025" = effcov_colours[["orange"]])) +
     ggplot2::scale_x_continuous(labels = function(x) paste0(x, "%")) +
     ggplot2::coord_cartesian(clip = "off") +
-    ggplot2::labs(x = "Effective coverage", y = NULL) +
+    ggplot2::labs(x = "Public programme contribution to effective coverage", y = NULL) +
     effcov_theme()
 }
 # Predicted comuna random slopes (shrunken), per year; the n_label comunas
