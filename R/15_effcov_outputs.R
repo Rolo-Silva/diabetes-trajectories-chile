@@ -325,7 +325,7 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
                         "table3_joint_model_specs.csv", "figure1_national.png",
                         "figure2_regions.png", "figure3_comuna_slopes.png",
                         "table3_footnote_prevalence_scenarios.csv", "tableS1_national_sensitivity.csv",
-                        "table1a_national_effective_coverage_2017.csv"))
+                        "table1a_national_effective_coverage_2017.csv", "figureS1_national_series.png"))
   utils::write.csv(effcov_table_national(ec, national_boot), f[1], row.names = FALSE)
   utils::write.csv(effcov_table_change(change_list, national_boot), f[2], row.names = FALSE)
   utils::write.csv(effcov_table_joint(joint_summary, boot_summaries), f[3], row.names = FALSE)
@@ -340,8 +340,13 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   ggplot2::ggsave(f[6], effcov_fig_slopes(joint_primary, comuna_names, boot_summary = boot_summaries[["primary"]]), width = 6.5, height = 5, dpi = 300, bg = "white")
   utils::write.csv(effcov_table_joint_scenarios(joint_summary), f[7], row.names = FALSE)
   utils::write.csv(effcov_table_sensitivity(ec), f[8], row.names = FALSE)
-  if (!is.null(national_ec)) utils::write.csv(effcov_table_national_ec(national_ec, national_boot), f[9], row.names = FALSE) else f <- f[-9]
-  f
+  if (!is.null(national_ec)) utils::write.csv(effcov_table_national_ec(national_ec, national_boot), f[9], row.names = FALSE)
+  # Figure S1 (Additional file 1): 2014-2025 series, no title in the image
+  if (!is.null(national_ec) && !is.null(national_boot)) {
+    ggplot2::ggsave(f[10], effcov_fig_two_panel(ec, national_ec, national_boot) + ggplot2::labs(title = NULL, subtitle = NULL),
+                    width = 10, height = 5.4, dpi = 300, bg = "white")
+  }
+  f[c(rep(TRUE, 8), !is.null(national_ec), !is.null(national_ec) && !is.null(national_boot))]
 }
 
 # Modelled national effective coverage, 2014-2025: the yearly public
