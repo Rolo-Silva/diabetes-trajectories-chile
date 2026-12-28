@@ -21,8 +21,7 @@
 # is also kept.
 #
 # Inputs other than REM (local copies; see RUNNING.md, section 7):
-#   - ENS 2016-17 microdata (.sav, epi.minsal.cl); ENS 2009-10 published
-#     report tables by sex and age (data/ens_2010_report.csv; no microdata)
+#   - ENS 2009-10 and ENS 2016-17 microdata (.sav, epi.minsal.cl)
 #   - INE estimates and projections base 2017 by comuna, sex and five-year
 #     age group, 2002-2035 (primary); INE base 2024, national by single age
 #     (sensitivity)
@@ -35,7 +34,8 @@
 #   - read_ens_2017()              ENS 2016-17 microdata, harmonised
 #   - estimate_ens_prevalence()    age-sex prevalence from ENS microdata
 #   - estimate_ens_cascade()       ENS care cascade (aware, treated, HbA1c)
-#   - read_ens_2010_report()       ENS 2009-10 published sex x age figures
+#   - read_ens_2010()              ENS 2009-10 microdata, harmonised
+#   - estimate_hba1c_shift()       HbA1c difference between the two surveys
 #   - interpolate_prevalence()     prevalence for each year (scenarios)
 #   - read_ine_population()        INE base 2017, region x year x band
 #   - read_ine_national_2024()     INE base 2024, national x year x band
@@ -320,37 +320,64 @@ estimate_ens_national_ec <- function(ens, rem_2017 = NULL) {
   out
 }
 
-# read_ens_2010_report(): ENS 2009-10 published prevalence by sex and age
-# group (Tabla V.2.4.6), same definition as fpg_or_dx (glucose >= 126 or
-# self-reported diagnosis outside pregnancy), and the published cascade
-# (Tabla V.2.4.10). No microdata exist locally; standard errors are
-# approximated from the published 95% CI as (upper - lower) / 3.92.
-read_ens_2010_report <- function(path) {
-  x <- utils::read.csv(path, stringsAsFactors = FALSE, comment.char = "#")
-  x[c("estimate", "lower", "upper")] <- x[c("estimate", "lower", "upper")] / 100
-  p <- x[x$table == "prevalence" & x$sex != "both", ]
-  list(
-    prevalence = do.call(rbind, lapply(c("fpg_or_dx", "fpg_or_dx_fast8"), function(def)
-      data.frame(wave_year = 2010, sex = p$sex, age_lower = p$age_lower, age_upper = p$age_upper,
-                 definition = def, prevalence = p$estimate, se = (p$upper - p$lower) / 3.92,
-                 n = p$n, source = "ENS 2009-10 report, Tabla V.2.4.6", stringsAsFactors = FALSE))),
-    cascade = x[x$table == "cascade" | x$sex == "both", ]
+# read_ens_2010(): ENS 2009-10 microdata (.sav, MINSAL SPSS release of July
+# 2012), returned with the columns of read_ens_2017() so that both surveys
+# use the same case definition and estimators. Variables as in the MINSAL
+# database manual: EDAD, SEXO (1 men, 2 women); GLUBASAL (fasting plasma
+# glucose, mg/dl); HBGLICOA1C (HbA1c %, measured by HPLC in people with a
+# self-reported diagnosis or capillary glucose >= 100); di3, di4 as in
+# 2016-17; di7_1 medicines, di7_2 insulin, di7_3 treatment without medicines
+# (each 1 yes, 2 no); ns5 (insurance: 1-5 public, 6 armed forces, 7 ISAPRE,
+# 8 none, 9 unknown, 10 other); ayuno (hours since the last meal, stored as
+# a time); design estrato, conglomerado1. Weight: FEXP_ex, the revised
+# laboratory weight (the manual's choice for questionnaire F1 with exams).
+read_ens_2010 <- function(path) {
+  vars <- c("EDAD", "SEXO", "GLUBASAL", "HBGLICOA1C", "di3", "di4", "di7_1", "di7_2", "di7_3",
+            "ns5", "ayuno", "estrato", "conglomerado1", "FEXP_ex")
+  d <- haven::read_sav(path, col_select = dplyr::all_of(vars))
+  d <- as.data.frame(lapply(d, function(x) as.numeric(haven::zap_labels(x))))
+  dx <- d$di3 %in% 1 & !(d$di4 %in% 1)
+  data.frame(
+    age = d$EDAD, sex = ifelse(d$SEXO == 1, "men", "women"),
+    fpg = d$GLUBASAL, hba1c = d$HBGLICOA1C,
+    dx = dx,
+    medicated = dx & (d$di7_1 %in% 1 | d$di7_2 %in% 1),
+    treated_any = dx & (d$di7_1 %in% 1 | d$di7_2 %in% 1 | d$di7_3 %in% 1),
+    insurance = ifelse(d$ns5 %in% 1:5, "FONASA", ifelse(d$ns5 %in% 7, "ISAPRE", "Other or none")),
+    weight = d$FEXP_ex, strata = d$estrato, psu = d$conglomerado1,
+    fasting_hours = d$ayuno / 3600,
+    stringsAsFactors = FALSE
   )
 }
 
+# estimate_hba1c_shift(): is HbA1c measured on the same scale in the two
+# surveys? Mean difference (2009-10 minus 2016-17) among people without a
+# diagnosis and with fasting glucose of 90 to 125 mg/dl, ages 15-79, from a
+# linear model adjusted for glucose, age and sex (unweighted: a comparison
+# of measurements, not a population estimate). Treatment cannot explain a
+# difference in this group. 95% CI from the model.
+estimate_hba1c_shift <- function(ens2010, ens2017) {
+  one <- function(ens, survey) {
+    d <- ens_design(ens)$variables
+    d <- d[!d$dx & !is.na(d$hba1c) & !is.na(d$fpg) & d$fpg >= 90 & d$fpg < 126, ]
+    data.frame(hba1c = d$hba1c, fpg = d$fpg, age = d$age, sex = d$sex, early = survey == 2010)
+  }
+  x <- rbind(one(ens2010, 2010), one(ens2017, 2017))
+  fit <- stats::lm(hba1c ~ fpg + age + sex + early, data = x)
+  ci <- stats::confint(fit)["earlyTRUE", ]
+  data.frame(estimate = stats::coef(fit)[["earlyTRUE"]], lower = ci[[1]], upper = ci[[2]],
+             n_2010 = sum(x$early), n_2017 = sum(!x$early))
+}
 
-# ens_ci_factors(): crude 15-79 (2017 microdata) and 15+ (2010 report) 95%
-# CI bounds relative to the crude estimate, for the ci_low/ci_high scenarios.
-ens_ci_factors <- function(prev2017, report2010, definition = "fpg_or_dx") {
-  # 2010: the published CI of the report (same for both definitions, since
-  # the 2009-10 tables already required >= 8 h fasting); 2017: the crude
-  # microdata CI of `definition`
-  cr <- attr(prev2017, "crude")[, definition]
-  t10 <- report2010$cascade
-  t10 <- t10[t10$table == "prevalence" & t10$sex == "both", ]
-  data.frame(wave_year = c(2010, 2017),
-             low  = c(t10$lower / t10$estimate, 1 - 1.96 * cr[["se"]] / cr[["prevalence"]]),
-             high = c(t10$upper / t10$estimate, 1 + 1.96 * cr[["se"]] / cr[["prevalence"]]))
+# ens_ci_factors(): 95% CI bounds of the crude prevalence at ages 15-79 in
+# each survey, relative to its estimate, for the ci_low/ci_high scenarios.
+# prev2010, prev2017: estimate_ens_prevalence().
+ens_ci_factors <- function(prev2010, prev2017, definition = "fpg_or_dx") {
+  rel <- vapply(list(prev2010, prev2017), function(p) {
+    cr <- attr(p, "crude")[, definition]
+    1.96 * cr[["se"]] / cr[["prevalence"]]
+  }, numeric(1))
+  data.frame(wave_year = c(2010, 2017), low = 1 - rel, high = 1 + rel)
 }
 
 
@@ -556,9 +583,12 @@ make_effective_coverage <- function(cascade, prevalence_years, population, popul
 # Replicates: Rao-Wu rescaling bootstrap of PSUs within strata (n_h - 1
 # PSUs drawn with replacement, weights rescaled by n_h / (n_h - 1)); a
 # stratum with one PSU keeps its weights (no variance contribution, as
-# survey.lonely.psu = "certainty"). The ENS 2009-10 cells (published tables,
-# no microdata) are drawn independently as normal(prevalence, se), truncated
-# at 0; they affect only 2011-2016 through the linear interpolation.
+# survey.lonely.psu = "certainty"). The ENS 2009-10 is an independent sample
+# resampled in the same way with its own seed; in the primary scenario its
+# prevalence affects only the years before 2017, through the interpolation.
+# National effective coverage in 2009-10 comes from the same replicates, as
+# measured and with HbA1c lowered by the between-survey difference
+# (hba1c_shift: estimate_hba1c_shift(), held fixed).
 # Intervals: 2.5th and 97.5th percentiles of the replicates; alpha 0.05.
 # The point estimates are the full-sample values and equal the primary ones
 # (checked).
@@ -579,11 +609,11 @@ rao_wu_multipliers <- function(strata, psu, reps, seed) {
   m[match(id, u$id), , drop = FALSE]
 }
 
-# ens: read_ens_2017(); report2010: read_ens_2010_report(); population:
+# ens: read_ens_2017(); ens2010: read_ens_2010(); population:
 # read_ine_population() (region x year x sex x age); ec_national: rows of
 # make_effective_coverage() for Chile (id_region "00"), primary scenario
 # (linear, fpg_or_dx, INE base 2017), one per year.
-bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps = 1000, seed = 20261221,
+bootstrap_national_ec <- function(ens, ens2010, population, ec_national, hba1c_shift, reps = 1000, seed = 20261221,
                                   year_ref = 2017, w1 = 2010, w2 = 2017) {
   d <- ens_design(ens)$variables
   d <- d[!is.na(d$fpg_or_dx), ]
@@ -601,14 +631,19 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
   dx_ratio <- sw(d$fpg_or_dx * d$dx) / sw(d$fpg_or_dx)              # diagnosed among people with diabetes
   tr_ratio <- sw(d$fpg_or_dx * d$treated_any) / sw(d$fpg_or_dx)     # any treatment among people with diabetes
 
-  # 2010 cells, drawn independently (column 1 = published value)
-  r10 <- report2010$prevalence[report2010$prevalence$definition == "fpg_or_dx", ]
-  set.seed(seed + 1)
-  p10 <- t(vapply(cells, function(k) {
-    j <- which(paste(r10$sex, r10$age_lower) == k)
-    if (length(j) != 1) stop("No single 2010 cell for ", k, call. = FALSE)
-    c(r10$prevalence[j], pmax(stats::rnorm(reps, r10$prevalence[j], r10$se[j]), 0))
-  }, numeric(ncol(W))))
+  # ENS 2009-10: independent sample, own replicates
+  e <- ens_design(ens2010)$variables
+  e <- e[!is.na(e$fpg_or_dx), ]
+  e$cell <- paste(e$sex, e$age_lower)
+  if (!setequal(e$cell, cells)) stop("Sex x age cells differ between the two surveys", call. = FALSE)
+  W10 <- e$weight * cbind(1, rao_wu_multipliers(e$strata, e$psu, reps, seed + 1))
+  p10 <- t(vapply(cells, function(k) { i <- e$cell == k; colSums(e$fpg_or_dx[i] * W10[i, , drop = FALSE]) / colSums(W10[i, , drop = FALSE]) },
+                  numeric(ncol(W10))))
+  ec_ratio_2010 <- function(shift) {
+    num <- as.numeric(e$fpg_or_dx == 1 & e$treated_any & !is.na(e$hba1c) & e$hba1c - shift < 7)
+    colSums(num * W10) / colSums(e$fpg_or_dx * W10)
+  }
+  ec10 <- ec_ratio_2010(0); ec10_aligned <- ec_ratio_2010(hba1c_shift)
 
   # national population by year x prevalence cell, ages 15-79
   pop <- population[population$age >= 15 & population$age <= 79, ]
@@ -649,6 +684,10 @@ bootstrap_national_ec <- function(ens, report2010, population, ec_national, reps
   }
   out <- rbind(
     summ("national_ec_survey_ratio", year_ref, ec_ratio),
+    summ("national_ec_survey_ratio", w1, ec10),
+    summ("national_ec_survey_ratio_hba1c_aligned", w1, ec10_aligned),
+    summ("national_ec_survey_difference", w1, ec_ratio - ec10),       # 2016-17 minus 2009-10
+    summ("national_ec_survey_difference_hba1c_aligned", w1, ec_ratio - ec10_aligned),
     summ("national_ec_survey_ratio_fonasa", year_ref, ec_ratio_ins("FONASA")),
     summ("national_ec_survey_ratio_isapre", year_ref, ec_ratio_ins("ISAPRE")),
     summ("national_treated_controlled_n", year_ref, treated_controlled_n),

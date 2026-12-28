@@ -10,6 +10,7 @@
 #   effcov_table_joint()      Table 3: joint model, primary and structural specs
 #   effcov_table_joint_scenarios()  Table 3 footnote: range over prevalence scenarios
 #   effcov_table_sensitivity()      Table S1: national E, official prevalence / INE 2024
+#   effcov_table_prevalence()       Table S7: prevalence in both surveys
 #   effcov_fig_national()     Figure 1: C, Q and E, Chile 2014-2025
 #   effcov_fig_regions()      Figure 2: E by region, 2017 and 2025
 #   effcov_fig_slopes()       Figure 3: comuna slopes of C and Q
@@ -192,6 +193,24 @@ effcov_table_sensitivity <- function(ec) {
                       idvar = "year", timevar = "input", direction = "wide")
   w <- w[, colSums(!is.na(w)) > 0]
   w[order(w$year), ]
+}
+
+# Table S7: diabetes prevalence by sex and age group in the two surveys,
+# same case definition, linearised survey 95% CI (truncated at 0).
+# prev2010, prev2017: estimate_ens_prevalence().
+effcov_table_prevalence <- function(prev2010, prev2017) {
+  one <- function(p) {
+    x <- p[p$definition == "fpg_or_dx", ]
+    cr <- attr(p, "crude")[, "fpg_or_dx"]
+    x <- rbind(x[c("wave_year", "sex", "age_lower", "age_upper", "n", "prevalence", "se")],
+               data.frame(wave_year = x$wave_year[1], sex = "both", age_lower = min(x$age_lower), age_upper = max(x$age_upper),
+                          n = sum(x$n), prevalence = cr[["prevalence"]], se = cr[["se"]]))
+    x <- x[order(match(x$sex, c("men", "women", "both")), x$age_lower), ]
+    data.frame(survey = ifelse(x$wave_year == 2010, "2009-2010", "2016-2017"), x[c("sex", "age_lower", "age_upper", "n")],
+               prevalence_pct = round(100 * x$prevalence, 1), lower_pct = round(100 * pmax(x$prevalence - 1.96 * x$se, 0), 1),
+               upper_pct = round(100 * (x$prevalence + 1.96 * x$se), 1), row.names = NULL)
+  }
+  rbind(one(prev2010), one(prev2017))
 }
 
 effcov_fig_national <- function(ec, national_ec = NULL) {

@@ -14,7 +14,7 @@ Chapter 1 models trajectories of glycaemic control among people in care and fund
 - E: effective coverage = C x Q.
 
 ## Definitions (ages 15-79, December cut, 2014-2025)
-- need: ENS sex x age prevalence (2016-17 microdata; 2009-10 report tables), linear 2010-2017 then flat, x INE base 2017 comuna population. Indirect: no geographic variation beyond age-sex structure (ENS 2009-10 found no significant regional differences except lower Los Lagos).
+- need: ENS sex x age prevalence (2016-17 and 2009-10 microdata), linear 2010-2017 then flat, x INE base 2017 comuna population. Indirect: no geographic variation beyond age-sex structure (ENS 2009-10 found no significant regional differences except lower Los Lagos).
 - C = in care (P4150602) / need; Q = HbA1c < 7% (P4180300) / in care; E = C x Q.
 
 ## Analyses (R/14_phc_performance.R, _targets.R section 20)

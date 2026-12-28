@@ -60,6 +60,7 @@ effcov_years  <- 2011:2025   # effective coverage context (R/13): latest REM yea
 
 # Effective coverage inputs (local copies, RUNNING.md section 7)
 ens_2016_file <- Sys.getenv("ENS_2016_FILE", "")         # ENS 2016-17 .sav
+ens_2010_file <- Sys.getenv("ENS_2010_FILE", "")         # ENS 2009-10 .sav
 ine_file      <- Sys.getenv("INE_POPULATION_FILE", "")   # INE base 2017, comuna x sex x 5-year group
 ine_2024_file <- Sys.getenv("INE_2024_FILE", "")         # INE base 2024, national (optional)
 fonasa_file   <- Sys.getenv("FONASA_FILE", "")           # optional
@@ -581,8 +582,8 @@ list(
   # -------------------------------------------------------------------------
   # 19. Effective coverage of type 2 diabetes care, national and regional
   #     (R/13; context for chapter 1, not a comuna analysis). REM 2011-2025.
-  #     Prevalence: ENS 2016-17 microdata (ENS_2016_FILE); 2010 wave from
-  #     the ENS 2009-10 report by sex and age (no 2009-10 microdata exist).
+  #     Prevalence: ENS 2016-17 (ENS_2016_FILE) and ENS 2009-10
+  #     (ENS_2010_FILE) microdata, same case definition.
   #     Population: INE base 2017 by region (INE_POPULATION_FILE, primary),
   #     INE base 2024 national (INE_2024_FILE), optional FONASA share.
   #     Decisions approved by Rolando 2026-12-11: fpg_or_dx primary, INE
@@ -606,8 +607,12 @@ list(
 
   tar_target(ens_published_file, "data/ens_published_prevalence.csv", format = "file"),
   tar_target(ens_published, read_ens_published(ens_published_file)),
-  tar_target(ens_2010_report_file, "data/ens_2010_report.csv", format = "file"),
-  tar_target(ens_2010_report, read_ens_2010_report(ens_2010_report_file)),
+  tar_target(ens_2010_path, {
+    if (!nzchar(ens_2010_file)) stop("Set ENS_2010_FILE (RUNNING.md section 7)", call. = FALSE)
+    ens_2010_file
+  }, format = "file"),
+  tar_target(ens_2010, read_ens_2010(ens_2010_path)),
+  tar_target(ens_prevalence_2010, estimate_ens_prevalence(ens_2010, 2010)),
   tar_target(ens_2016_path, {
     if (!nzchar(ens_2016_file)) stop("Set ENS_2016_FILE (RUNNING.md section 7)", call. = FALSE)
     ens_2016_file
@@ -615,15 +620,16 @@ list(
   tar_target(ens_2016, read_ens_2017(ens_2016_path)),
   tar_target(ens_prevalence_2017, estimate_ens_prevalence(ens_2016, 2017)),
   tar_target(ens_cascade_2017, estimate_ens_cascade(ens_2016)),
-  # Waves by definition: fpg_or_dx = 2017 microdata + 2010 report by sex x
-  # age (primary); official = 2016-17 first-results figures, both waves,
+  tar_target(ens_hba1c_shift, estimate_hba1c_shift(ens_2010, ens_2016)),
+  # Waves by definition: fpg_or_dx = microdata of both surveys by sex x age
+  # (primary); official = 2016-17 first-results figures, both waves,
   # both sexes (sensitivity).
   tar_target(ens_prevalence,
              rbind(ens_prevalence_2017,
-                   ens_2010_report$prevalence,
+                   ens_prevalence_2010,
                    transform(ens_published, se = NA_real_, n = NA_real_)[names(ens_prevalence_2017)])),
-  # fpg_or_dx_fast8 (sensitivity, Rolando 2026-12-18): 2017 glucose counted
-  # only after >= 8 h fasting, as in the 2009-10 tables; present only when
+  # fpg_or_dx_fast8 (sensitivity, Rolando 2026-12-18): glucose counted only
+  # after >= 8 h fasting in both surveys; present only when
   # the fasting variable is found (ens_fasting_check).
   tar_target(ens_definitions, c(intersect(c("fpg_or_dx", "fpg_or_dx_fast8"), unique(ens_prevalence_2017$definition)), "official")),
   tar_target(ens_fasting_check, {
@@ -636,7 +642,7 @@ list(
   tar_target(prevalence_by_year,
              interpolate_prevalence(ens_prevalence, effcov_years, ens_definitions,
                                     ci_factors = if (ens_definitions %in% c("fpg_or_dx", "fpg_or_dx_fast8"))
-                                      ens_ci_factors(ens_prevalence_2017, ens_2010_report, ens_definitions)),
+                                      ens_ci_factors(ens_prevalence_2010, ens_prevalence_2017, ens_definitions)),
              pattern = map(ens_definitions)),
 
   tar_target(ine_population, {
@@ -678,7 +684,8 @@ list(
     r <- effective_coverage[effective_coverage$id_region == "00" & effective_coverage$scenario == "linear" &
                               effective_coverage$definition == "fpg_or_dx" &
                               effective_coverage$population_source == "ine_base2017", ]
-    bootstrap_national_ec(ens_2016, ens_2010_report, ine_population, r, reps = 1000, seed = 20261221)
+    bootstrap_national_ec(ens_2016, ens_2010, ine_population, r, hba1c_shift = ens_hba1c_shift$estimate,
+                          reps = 1000, seed = 20261221)
   }),
   tar_target(ens_non_public_direct, estimate_ens_non_public_direct(ens_2016)),
   tar_target(national_ec_bootstrap_files, {
@@ -699,9 +706,13 @@ list(
   }, format = "file"),
   tar_target(ens_effcov_files, {
     dir.create("outputs/effective_coverage", recursive = TRUE, showWarnings = FALSE)
-    f <- c("outputs/effective_coverage/ens_prevalence.csv", "outputs/effective_coverage/ens_cascade_2017.csv")
+    f <- c("outputs/effective_coverage/ens_prevalence.csv", "outputs/effective_coverage/ens_cascade_2017.csv",
+           "outputs/effective_coverage/ens_hba1c_shift.csv",
+           "outputs/effective_coverage/tableS7_ens_prevalence_by_survey.csv")
     utils::write.csv(ens_prevalence, f[1], row.names = FALSE)
     utils::write.csv(ens_cascade_2017, f[2], row.names = FALSE)
+    utils::write.csv(ens_hba1c_shift, f[3], row.names = FALSE)
+    utils::write.csv(effcov_table_prevalence(ens_prevalence_2010, ens_prevalence_2017), f[4], row.names = FALSE)
     f
   }, format = "file"),
   tar_target(effective_coverage_file, {
