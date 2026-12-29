@@ -168,6 +168,10 @@ tar_target(sensitivity_seeds, 1:20)
 
 This re-runs Stage 1 (subsampling) and Stage 2 (observation perturbation) across 20 seeds (approximately **21 hours total**).
 
+## Effective coverage of type 2 diabetes care
+
+The code of the effective-coverage paper (REM 2014 to 2025, ENS 2009-10 and 2016-17) is in `R/12_rem_p4.R` to `R/15_effcov_outputs.R` and in sections 18 and 19 of `_targets.R`. Inputs and commands: `RUNNING.md`.
+
 ## Repository structure
 
 ```
