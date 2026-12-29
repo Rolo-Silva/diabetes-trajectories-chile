@@ -345,7 +345,7 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
                         "figure2_regions.png", "figure3_comuna_slopes.png",
                         "table3_footnote_prevalence_scenarios.csv", "tableS1_national_sensitivity.csv",
                         "table1a_national_effective_coverage_2017.csv", "figureS1_national_series.png",
-                        "figure1_health_policy.png"))
+                        "figure1_health_policy.png", "figure2_health_policy.png"))
   utils::write.csv(effcov_table_national(ec, national_boot), f[1], row.names = FALSE)
   utils::write.csv(effcov_table_change(change_list, national_boot), f[2], row.names = FALSE)
   utils::write.csv(effcov_table_joint(joint_summary, boot_summaries), f[3], row.names = FALSE)
@@ -365,10 +365,11 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   if (!is.null(national_ec) && !is.null(national_boot)) {
     ggplot2::ggsave(f[10], effcov_fig_two_panel(ec, national_ec, national_boot) + ggplot2::labs(title = NULL, subtitle = NULL),
                     width = 10, height = 5.4, dpi = 300, bg = "white")
-    # Figure 1 of the short version (Health Policy)
-    ggplot2::ggsave(f[11], effcov_fig_cascade_steps(ec, national_boot), width = 7.5, height = 4.6, dpi = 300, bg = "white")
+    # Figures 1 and 2 of the short version (Health Policy)
+    ggplot2::ggsave(f[12], effcov_fig_cascade_steps(ec, national_boot), width = 7.5, height = 4.6, dpi = 300, bg = "white")
+    ggplot2::ggsave(f[11], effcov_fig_care_control(ec, national_boot), width = 7.5, height = 3.7, dpi = 300, bg = "white")
   }
-  f[c(rep(TRUE, 8), !is.null(national_ec), rep(!is.null(national_ec) && !is.null(national_boot), 2))]
+  f[c(rep(TRUE, 8), !is.null(national_ec), rep(!is.null(national_ec) && !is.null(national_boot), 3))]
 }
 
 # Modelled national effective coverage, 2014-2025: the yearly public
@@ -1186,7 +1187,7 @@ effcov_fig_icons_2017 <- function(ec, national_ec, boot, cascade = NULL) {
                    plot.margin = ggplot2::margin(8, 8, 8, 8))
 }
 
-# Figure 1 of the short version (Health Policy): projected 2025 cascade in
+# Figure 2 of the short version (Health Policy): projected 2025 cascade in
 # numbers of people, with the percentage reaching each step and its interval
 # between the bars, and the last bar split into the public programme and care
 # outside it. All values come from the joint bootstrap and the programme count.
@@ -1228,6 +1229,50 @@ effcov_fig_cascade_steps <- function(ec, boot, year = 2025, year_survey = 2017) 
     ggplot2::theme_minimal(base_size = 10) +
     ggplot2::theme(panel.grid.major.x = ggplot2::element_blank(), panel.grid.minor = ggplot2::element_blank(),
                    axis.text = ggplot2::element_text(colour = ink))
+}
+
+# Figure 1 of the short version (Health Policy): (A) people in care in the
+# programme each year; (B) the two shares behind the programme contribution on
+# one % axis: people with diabetes who are in care (95% bootstrap interval) and
+# people in care with HbA1c < 7% (complete count, no interval).
+effcov_fig_care_control <- function(ec, boot) {
+  p <- primary_rows(ec); p <- p[p$id_region == "00" & p$year >= 2014, ]; p <- p[order(p$year), ]
+  cv <- effcov_boot_bounds(boot, "care_coverage", p$year)
+  if (any(abs(cv$estimate - p$in_care / p$need) > 1e-8)) stop("Care coverage differs between ec and boot", call. = FALSE)
+  ink <- effcov_ink[["primary"]]; blue <- "#2b6cb0"; green <- "#1a7a43"
+  num <- function(x) format(round(x), big.mark = ",", trim = TRUE, scientific = FALSE)
+  n <- nrow(p); ends <- c(1, n)
+  th <- ggplot2::theme_minimal(base_size = 10) +
+    ggplot2::theme(panel.grid.major.x = ggplot2::element_blank(), panel.grid.minor = ggplot2::element_blank(),
+                   axis.text = ggplot2::element_text(colour = ink), plot.title = ggplot2::element_text(size = 10, face = "bold"),
+                   plot.title.position = "plot")
+  yr <- ggplot2::scale_x_continuous(breaks = c(2014, 2017, 2020, 2023, 2025), minor_breaks = NULL)
+  a <- ggplot2::ggplot(data.frame(year = p$year, y = p$in_care), ggplot2::aes(year, y)) +
+    ggplot2::geom_col(fill = "#b3b3b3", width = 0.7) +
+    ggplot2::geom_text(ggplot2::aes(y = y - 20000, label = num(y)), angle = 90, hjust = 1, size = 2.9, colour = ink) +
+    ggplot2::scale_y_continuous(labels = num, limits = c(0, 1.05 * max(p$in_care)), expand = c(0, 0)) + yr +
+    ggplot2::labs(x = NULL, y = "People aged 15 to 79 years", title = "A. People with diabetes in care") + th
+  q <- p$controlled / p$in_care
+  d <- data.frame(year = rep(p$year, 2), y = 100 * c(cv$estimate, q), part = rep(c("care", "control"), each = n))
+  band <- data.frame(year = p$year, lo = 100 * cv$lower, hi = 100 * cv$upper)
+  lab <- d[d$year %in% p$year[ends] | (d$part == "control" & d$year == 2020), ]
+  lab$h <- ifelse(lab$year == 2014, 0.1, ifelse(lab$year == 2020, 0.5, 0.9))
+  b <- ggplot2::ggplot(d, ggplot2::aes(year, y)) +
+    ggplot2::geom_ribbon(data = band, ggplot2::aes(year, ymin = lo, ymax = hi), inherit.aes = FALSE, fill = blue, alpha = 0.18) +
+    ggplot2::geom_line(ggplot2::aes(colour = part), linewidth = 0.8) +
+    ggplot2::geom_point(ggplot2::aes(colour = part, shape = part), size = 1.9) +
+    ggplot2::geom_text(data = lab, ggplot2::aes(label = sprintf("%.1f%%", y), colour = part, hjust = h, vjust = ifelse(part == "care", -0.9, 1.9)),
+                       size = 3.1, fontface = "bold") +
+    ggplot2::annotate("text", x = 2014.2, y = 55.5, hjust = 0, size = 3, colour = blue, lineheight = 1,
+                      label = "In care, share of people\nwith diabetes (95% interval)") +
+    ggplot2::annotate("text", x = 2014, y = 23.6, hjust = 0, size = 3, colour = green, lineheight = 1,
+                      label = "HbA1c below 7.0%, share of\npeople in care (complete count)") +
+    ggplot2::scale_colour_manual(values = c(care = blue, control = green), guide = "none") +
+    ggplot2::scale_shape_manual(values = c(care = 16, control = 17), guide = "none") +
+    ggplot2::scale_y_continuous(labels = function(x) paste0(x, "%"), limits = c(0, 62), expand = c(0, 0)) + yr +
+    ggplot2::coord_cartesian(clip = "off") +
+    ggplot2::labs(x = NULL, y = NULL, title = "B. Enrolment and control") + th
+  patchwork::wrap_plots(a, b, widths = c(1, 1.15))
 }
 
 # effcov_fig1(): Figure 1 by style ("two_panel", "need", "need_split"); one

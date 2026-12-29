@@ -688,14 +688,23 @@ list(
                           reps = 1000, seed = 20261221)
   }),
   tar_target(ens_non_public_direct, estimate_ens_non_public_direct(ens_2016)),
+  # Sensitivity to people with diabetes without an HbA1c result (Rolando 2026-12-29)
+  tar_target(ens_missing_hba1c, {
+    r <- effective_coverage[effective_coverage$id_region == "00" & effective_coverage$year == 2017 &
+                              effective_coverage$scenario == "linear" & effective_coverage$definition == "fpg_or_dx" &
+                              effective_coverage$population_source == "ine_base2017", ]
+    estimate_ens_missing_hba1c(ens_2016, rem_2017 = list(population = r$population, controlled = r$controlled))
+  }),
   tar_target(national_ec_bootstrap_files, {
     dir.create("outputs/effective_coverage", recursive = TRUE, showWarnings = FALSE)
     f <- c("outputs/effective_coverage/national_ec_joint_bootstrap.csv",
-           "outputs/effective_coverage/ens_non_public_direct_2017.csv")
+           "outputs/effective_coverage/ens_non_public_direct_2017.csv",
+           "outputs/effective_coverage/ens_missing_hba1c_2017.csv")
     b <- national_ec_bootstrap
     b$cor_public_outside_2017 <- attr(b, "cor_public_outside_ref")
     utils::write.csv(b, f[1], row.names = FALSE)
     utils::write.csv(ens_non_public_direct, f[2], row.names = FALSE)
+    utils::write.csv(ens_missing_hba1c, f[3], row.names = FALSE)
     f
   }, format = "file"),
   tar_target(ens_national_ec_file, {
