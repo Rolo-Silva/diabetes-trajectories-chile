@@ -344,7 +344,8 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
                         "table3_joint_model_specs.csv", "figure1_national.png",
                         "figure2_regions.png", "figure3_comuna_slopes.png",
                         "table3_footnote_prevalence_scenarios.csv", "tableS1_national_sensitivity.csv",
-                        "table1a_national_effective_coverage_2017.csv", "figureS1_national_series.png"))
+                        "table1a_national_effective_coverage_2017.csv", "figureS1_national_series.png",
+                        "figure1_health_policy.png"))
   utils::write.csv(effcov_table_national(ec, national_boot), f[1], row.names = FALSE)
   utils::write.csv(effcov_table_change(change_list, national_boot), f[2], row.names = FALSE)
   utils::write.csv(effcov_table_joint(joint_summary, boot_summaries), f[3], row.names = FALSE)
@@ -364,8 +365,10 @@ effcov_write_outputs <- function(ec, change_list, joint_summary, joint_primary, 
   if (!is.null(national_ec) && !is.null(national_boot)) {
     ggplot2::ggsave(f[10], effcov_fig_two_panel(ec, national_ec, national_boot) + ggplot2::labs(title = NULL, subtitle = NULL),
                     width = 10, height = 5.4, dpi = 300, bg = "white")
+    # Figure 1 of the short version (Health Policy)
+    ggplot2::ggsave(f[11], effcov_fig_cascade_steps(ec, national_boot), width = 7.5, height = 4.6, dpi = 300, bg = "white")
   }
-  f[c(rep(TRUE, 8), !is.null(national_ec), !is.null(national_ec) && !is.null(national_boot))]
+  f[c(rep(TRUE, 8), !is.null(national_ec), rep(!is.null(national_ec) && !is.null(national_boot), 2))]
 }
 
 # Modelled national effective coverage, 2014-2025: the yearly public
@@ -1181,6 +1184,50 @@ effcov_fig_icons_2017 <- function(ec, national_ec, boot, cascade = NULL) {
     ggplot2::theme_void(base_size = 10) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 11), plot.subtitle = ggplot2::element_text(size = 8.5),
                    plot.margin = ggplot2::margin(8, 8, 8, 8))
+}
+
+# Figure 1 of the short version (Health Policy): projected 2025 cascade in
+# numbers of people, with the percentage reaching each step and its interval
+# between the bars, and the last bar split into the public programme and care
+# outside it. All values come from the joint bootstrap and the programme count.
+effcov_fig_cascade_steps <- function(ec, boot, year = 2025, year_survey = 2017) {
+  b <- function(q, y = year) {
+    r <- boot[boot$quantity == q & boot$year == y, ]
+    if (nrow(r) != 1) stop("Bootstrap lacks ", q, " for ", y, "; rerun national_ec_bootstrap", call. = FALSE)
+    r
+  }
+  p <- primary_rows(ec); public <- p$controlled[p$id_region == "00" & p$year == year]
+  outside <- b("outside_programme_n_modelled")$estimate
+  n <- rbind(b("need"), b("diagnosed_n_projected"), b("treated_n_projected"), b("national_treated_controlled_n_modelled"))
+  if (length(public) != 1 || abs(public + outside - n$estimate[4]) > 1e-6 * n$estimate[4]) stop("Public and outside parts do not add to the bar", call. = FALSE)
+  num <- function(x) format(round(x), big.mark = ",", trim = TRUE)
+  pct <- function(r, sep = " ") sprintf("%.1f%%%s(%.1f\u2013%.1f)", 100 * r$estimate, sep, 100 * r$lower, 100 * r$upper)
+  ink <- effcov_ink[["primary"]]; green <- "#1a7a43"
+  bars <- data.frame(x = 1:4, y = n$estimate, lo = n$lower, hi = n$upper)
+  seg <- data.frame(x = c(1:3, 4, 4), y = c(n$estimate[1:3], public, outside),
+                    part = factor(c("all", "all", "all", "public", "outside"), c("all", "outside", "public")))
+  steps <- list(b("step_diagnosed_of_need", year_survey), b("step_treated_of_diagnosed", year_survey), b("step_controlled_of_treated"))
+  st <- data.frame(x = 1:3 + 0.5, y = n$estimate[2:4], label = vapply(steps, pct, "", sep = "\n"))
+  ggplot2::ggplot() +
+    ggplot2::geom_col(data = seg, ggplot2::aes(x, y, fill = part), width = 0.55) +
+    ggplot2::geom_errorbar(data = bars, ggplot2::aes(x, ymin = lo, ymax = hi), width = 0.1, linewidth = 0.45, colour = ink) +
+    ggplot2::geom_segment(data = st, ggplot2::aes(x = x - 0.225, xend = x + 0.225, y = y, yend = y), linetype = "22", colour = "grey45", linewidth = 0.4) +
+    ggplot2::geom_text(data = st, ggplot2::aes(x, y + 25000, label = label), vjust = 0, size = 2.5, lineheight = 0.95, colour = ink) +
+    ggplot2::geom_text(data = bars, ggplot2::aes(x, hi + 35000, label = num(y)), vjust = 0, size = 3.1, fontface = "bold", colour = ink) +
+    ggplot2::annotate("text", x = 4.36, y = c(public + outside / 2, public / 2), hjust = 0, size = 2.8, lineheight = 1,
+                      colour = c(ink, green), fontface = c("plain", "bold"),
+                      label = c(sprintf("Outside the programme\n%s people\n%s", num(outside), pct(b("outside_programme_points", year_survey))),
+                                sprintf("Public programme\n%s people\n%s", num(public), pct(b("public_contribution"))))) +
+    ggplot2::annotate("text", x = 4.36, y = 1350000, hjust = 0, vjust = 1, size = 3.3, lineheight = 1, fontface = "bold", colour = ink,
+                      label = paste0("Effective coverage\n", pct(b("national_ec_modelled")))) +
+    ggplot2::scale_fill_manual(values = c(all = "#b3b3b3", public = green, outside = "#a6d96a"), guide = "none") +
+    ggplot2::scale_x_continuous(breaks = 1:4, labels = c("With\ndiabetes", "Diagnosed", "Treated", "Treated, HbA1c\nbelow 7.0%"),
+                                limits = c(0.6, 5.55), expand = c(0, 0)) +
+    ggplot2::scale_y_continuous(labels = num, limits = c(0, 1.1 * max(bars$hi)), expand = c(0, 0)) +
+    ggplot2::labs(x = NULL, y = "People aged 15 to 79 years") +
+    ggplot2::theme_minimal(base_size = 10) +
+    ggplot2::theme(panel.grid.major.x = ggplot2::element_blank(), panel.grid.minor = ggplot2::element_blank(),
+                   axis.text = ggplot2::element_text(colour = ink))
 }
 
 # effcov_fig1(): Figure 1 by style ("two_panel", "need", "need_split"); one
