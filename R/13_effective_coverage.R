@@ -750,3 +750,54 @@ estimate_ens_non_public_direct <- function(ens) {
              lower = pmax(e - 1.96 * se, 0), upper = e + 1.96 * se,
              method = "ENS direct, linearised", stringsAsFactors = FALSE)
 }
+
+# -------------------------------------------------------------------------
+# estimate_ens_missing_hba1c(): sensitivity of the 2017 national estimate to
+# people with diabetes who have no HbA1c result (counted as not controlled in
+# the primary analysis). National effective coverage is the share treated
+# (known for everyone) multiplied by the share with HbA1c < 7% among people
+# treated. Only that second factor changes:
+#   primary : no result = not controlled (identical to bootstrap_national_ec())
+#   ipw     : people treated with a result, weighted by the inverse of their
+#             probability of having one; survey-weighted logistic model among all
+#             people with diabetes, with age group, sex, diagnosis, treatment and
+#             insurer (missing at random given these)
+#   all_controlled : no result = controlled (upper bound)
+# The programme's share divides the programme count of 2017 by people treated
+# and controlled. rem_2017: list(population, controlled), ages 15-79.
+# Intervals: Rao-Wu bootstrap with the seed of the primary one; the logistic
+# model is refitted in every replicate.
+# -------------------------------------------------------------------------
+estimate_ens_missing_hba1c <- function(ens, rem_2017, reps = 1000, seed = 20261221) {
+  d <- ens_design(ens)$variables
+  d <- d[!is.na(d$fpg_or_dx), ]
+  W <- d$weight * cbind(1, rao_wu_multipliers(d$strata, d$psu, reps, seed))
+  total <- colSums(W)
+  i <- d$fpg_or_dx == 1
+  d <- d[i, ]; W <- W[i, , drop = FALSE]
+  d$measured <- as.numeric(!is.na(d$hba1c))
+  low <- as.numeric(d$measured == 1 & d$hba1c < 7)
+  X <- stats::model.matrix(~factor(age_lower) + sex + dx + treated_any + insurance, d)
+  tr <- d$treated_any
+  one <- function(w) {
+    fit <- suppressWarnings(stats::glm.fit(X, d$measured, weights = w / mean(w), family = stats::quasibinomial()))
+    if (!fit$converged) return(rep(NA_real_, 4))
+    k <- tr & d$measured == 1
+    v <- w / fit$fitted.values
+    treated <- sum(w[tr]) / sum(w)
+    c(sum(w * d$measured) / sum(w), sum(w[tr] * low[tr]) / sum(w),
+      treated * sum(v[k] * low[k]) / sum(v[k]),
+      sum(w[tr] * (low[tr] == 1 | d$measured[tr] == 0)) / sum(w))
+  }
+  r <- apply(W, 2, one)
+  if (anyNA(r[, 1])) stop("The model for having an HbA1c result did not converge", call. = FALSE)
+  n <- sweep(r[2:4, ], 2, colSums(W) / total * rem_2017$population, "*")   # people treated and controlled
+  r <- rbind(r, rem_2017$controlled / n)
+  q <- apply(r[, -1], 1, stats::quantile, probs = c(0.025, 0.975), names = FALSE, na.rm = TRUE)
+  data.frame(quantity = c("hba1c_measured", rep(c("national_ec", "programme_share"), each = 3)),
+             missing_hba1c = c(NA, rep(c("primary", "ipw", "all_controlled"), 2)),
+             estimate = r[, 1], lower = q[1, ], upper = q[2, ],
+             n_with_diabetes = nrow(d), n_measured = sum(d$measured),
+             n_treated = sum(tr), n_treated_measured = sum(tr & d$measured == 1),
+             reps_converged = sum(!is.na(r[1, -1])), stringsAsFactors = FALSE)
+}
